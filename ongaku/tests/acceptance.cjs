@@ -276,7 +276,8 @@ function check(name, ok, info = '') { results.push([ok, name, info]); console.lo
   await page.waitForFunction((b) => window.__ongaku.S.songs.size === b + 1, before, { timeout: 10000 });
   const recSong = await page.evaluate(() => [...window.__ongaku.S.songs.values()].find((x) => x.name === 'せんせいのうた'));
   const decoded = await page.evaluate(async (id) => { const P = window.__ongaku.player; const song = window.__ongaku.S.songs.get(id); const b = await P.prepare(song); return b.duration; }, recSong.id);
-  check('録音して曲として追加でき、再生用に読み込める', !!recSong && decoded > 1, `長さ ${decoded.toFixed(1)}秒`);
+  check('録音して曲として追加でき（WAV）、再生用に読み込める', !!recSong && recSong.type === 'audio/wav' && decoded > 1, `長さ ${decoded.toFixed(1)}秒`);
+  await page.keyboard.press('Escape');
 
   check('エラーが出ていない', errors.length === 0, errors.join(' | ').slice(0, 300));
   await browser.close();

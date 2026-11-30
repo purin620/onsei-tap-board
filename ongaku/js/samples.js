@@ -78,17 +78,18 @@ export function renderSample(def, repeats = 2) {
   return encodeWav(buf);
 }
 
-function encodeWav(f32) {
+// 16bit・モノラルの WAV にする。normalize=true のときは、いちばん大きい音がそろうように大きさを整える
+export function encodeWav(f32, sr = SR, normalize = true) {
   let peak = 0;
   for (let i = 0; i < f32.length; i++) peak = Math.max(peak, Math.abs(f32[i]));
-  const g = peak > 0 ? 0.85 / peak : 1;
+  const g = normalize && peak > 0.01 ? 0.85 / peak : 1;
   const n = f32.length;
   const ab = new ArrayBuffer(44 + n * 2);
   const v = new DataView(ab);
   const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   str(36, 'data'); v.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i] * g)) * 32767, true);
   return ab;

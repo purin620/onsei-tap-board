@@ -264,8 +264,9 @@ async function tabMusic(body) {
 async function recordDialog(pl) {
   stopPreview();
   if (S.playing) stopPlayback('stop', { reason: '録音のため' });
-  const rec = new Recorder();
-  let result = null; let url = ''; let tick = null;
+  const rec = new Recorder(() => player.ensureContext());
+  let result = null; let tick = null; let pv = null;
+  const stopPv = () => { if (pv) { try { pv.stop(); } catch { /* 無視 */ } pv = null; } };
   const res = await dialog(`
     <h3>録音して追加</h3>
     <p class="note">先生の歌や演奏、学校で作った音楽などを録音して、曲として登録できます。<br>
@@ -275,9 +276,15 @@ async function recordDialog(pl) {
       <button class="btn danger" id="rStop" disabled>■ 録音をとめる</button>
       <span class="lamp" id="rTime">0:00</span>
     </div>
-    <p class="note" id="rMsg">はじめて使うときは、マイクの使用を「許可」してください。</p>
+    <div class="field"><span class="lab">音の大きさ</span>
+      <span style="flex:1;min-width:160px;height:16px;border-radius:8px;background:#F0E7DA;overflow:hidden"><span id="rLevel" style="display:block;height:100%;width:0;background:#2E9E5B"></span></span>
+    </div>
+    <p class="note" id="rMsg">はじめて使うときは、マイクの使用を「許可」してください。歌っているときに緑のバーが動けば、録音できています。</p>
     <div id="rAfter" hidden>
-      <audio id="rAudio" controls style="width:100%"></audio>
+      <div class="field"><span class="lab">ためしにきく</span>
+        <button class="btn small primary" id="rPlay">▶ きく</button>
+        <button class="btn small" id="rPvStop">■ とめる</button>
+      </div>
       <div class="field"><label>曲名</label><input type="text" id="rName" style="flex:1" value="録音 ${new Date().toLocaleDateString('ja-JP')}"></div>
       <p class="note">使う部分（はじめ・おわりの無音を切るなど）は、保存したあとに「編集」で設定できます。</p>
     </div>
@@ -288,32 +295,52 @@ async function recordDialog(pl) {
     const g = (id) => box.querySelector(id);
     g('#rStart').onclick = async () => {
       try {
-        if (url) { URL.revokeObjectURL(url); url = ''; }
+        stopPv();
         result = null; g('#rAfter').hidden = true; g('#rSave').disabled = true;
         await rec.start();
         g('#rStart').disabled = true; g('#rStop').disabled = false;
         g('#rMsg').textContent = '録音中です…';
-        tick = setInterval(() => { g('#rTime').textContent = fmtTime(Math.floor(rec.seconds)); }, 250);
+        tick = setInterval(() => {
+          g('#rTime').textContent = fmtTime(Math.floor(rec.seconds));
+          g('#rLevel').style.width = Math.min(100, Math.round(rec.level * 250)) + '%';
+        }, 100);
       } catch (e) {
-        g('#rMsg').textContent = 'マイクが使えませんでした。iPadの「設定」→「Safari」（またはこのアプリ）→「マイク」を「許可」にしてください。';
+        rec.release();
+        g('#rMsg').textContent = 'マイクが使えませんでした。「設定」→「Safari」（またはこのアプリ）→「マイク」を「許可」にしてください。';
       }
     };
     g('#rStop').onclick = async () => {
       clearInterval(tick);
+      g('#rLevel').style.width = '0';
       result = await rec.stop();
       g('#rStart').disabled = false; g('#rStop').disabled = true;
       g('#rStart').textContent = '● 録りなおす';
       if (!result || !result.blob.size) { g('#rMsg').textContent = '録音できませんでした。もう一度ためしてください。'; return; }
-      url = URL.createObjectURL(result.blob);
-      g('#rAudio').src = url;
       g('#rAfter').hidden = false; g('#rSave').disabled = false;
-      g('#rMsg').textContent = `${Math.round(result.seconds)}秒録音しました。きいて確かめてから保存してください。`;
+      g('#rMsg').textContent = result.peak < 0.01
+        ? '音がほとんど録れていません。マイクの許可や、iPadのマイクの位置（ふさいでいないか）を確かめて、録りなおしてください。'
+        : `${Math.round(result.seconds)}秒録音しました。「▶ きく」で確かめてから保存してください。`;
     };
+    // 学習のときと同じ方法（Web Audio）で鳴らして確かめる
+    g('#rPlay').onclick = async () => {
+      stopPv();
+      try {
+        player.unlock();
+        const ctx = player.ensureContext();
+        const buf = await new Promise((ok, ng) => {
+          result.blob.arrayBuffer().then((ab) => { const p = ctx.decodeAudioData(ab, ok, ng); if (p && p.then) p.then(ok, ng); }, ng);
+        });
+        pv = ctx.createBufferSource(); pv.buffer = buf; pv.connect(ctx.destination); pv.start();
+      } catch {
+        g('#rMsg').textContent = 'この録音を再生できませんでした。録りなおしてください。';
+      }
+    };
+    g('#rPvStop').onclick = stopPv;
     g('#rSave').onclick = () => { result.name = g('#rName').value.trim() || '録音'; close('save'); };
   });
   clearInterval(tick);
+  stopPv();
   if (rec.startedAt) await rec.stop();
-  if (url) URL.revokeObjectURL(url);
   if (res !== 'save' || !result) return;
   const file = new File([result.blob], `${result.name}.${extOf(result.type)}`, { type: result.type });
   const r = await importFiles([file], pl.id);
