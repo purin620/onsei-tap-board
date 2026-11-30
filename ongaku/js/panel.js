@@ -72,8 +72,9 @@ export function initPanel() {
   });
 }
 
-function renderTab() {
-  stopPreview();
+// keepPreview: 試聴ボタンを押したあとの描き直しでは、試聴を止めない
+function renderTab(keepPreview = false) {
+  if (!keepPreview) stopPreview();
   input.capture = null;
   setRaw(null);
   for (const b of document.querySelectorAll('#tabs [data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
@@ -246,7 +247,7 @@ async function tabMusic(body) {
       S.playlists = S.playlists.filter((p) => p.id !== pl.id);
       S.settings.playlistId = S.playlists[0].id; resetPlaybackPosition(); await saveSettings(); renderTab(); return;
     }
-    if (act === 'pv') { if (preview === id) stopPreview(); else startPreview(S.songs.get(id)); renderTab(); return; }
+    if (act === 'pv') { if (preview === id) stopPreview(); else startPreview(S.songs.get(id)); renderTab(true); return; }
     if (act === 'edit') { await editSong(S.songs.get(id)); renderTab(); return; }
     if (act === 'up' || act === 'down') {
       const i = pl.songIds.indexOf(id);
@@ -360,12 +361,16 @@ function songMeta(x) {
 
 function startPreview(song) {
   if (!song) return;
+  stopPreview(); // ほかの曲を試聴中なら止める
   if (S.playing) stopPlayback('stop', { reason: '試聴のため' });
   player.unlock();
   preview = song.id;
-  player.play(song, 0).catch(() => toast('この曲は再生できませんでした'));
+  player.play(song, 0).catch(() => {
+    toast('この曲は再生できませんでした');
+    if (preview === song.id) { stopPreview(); if (tab === 'music' && S.panelOpen) renderTab(); }
+  });
   const prev = player.onEnded;
-  player.onEnded = (s) => { player.onEnded = prev; preview = null; if (tab === 'music' && S.panelOpen) renderTab(); };
+  player.onEnded = () => { player.onEnded = prev; previewRestore = null; preview = null; if (tab === 'music' && S.panelOpen) renderTab(true); };
   previewRestore = prev;
 }
 let previewRestore = null;

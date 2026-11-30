@@ -4,7 +4,7 @@ import { Player } from './player.js';
 import { InputManager } from './input.js';
 import { sampleFiles } from './samples.js';
 
-export const VERSION = '1.3.1';
+export const VERSION = '1.3.2';
 
 // ---- 学習モード・機能の名前 -------------------------------------------
 export const MODES = {

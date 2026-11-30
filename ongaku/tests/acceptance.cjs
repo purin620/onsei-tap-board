@@ -70,6 +70,17 @@ function check(name, ok, info = '') { results.push([ok, name, info]); console.lo
   await page.setInputFiles('#fileIn', files);
   await page.waitForFunction(() => document.querySelectorAll('#panelBody .list li').length >= 3, null, { timeout: 40000 });
   check('音楽ファイルを3曲まとめて追加できる', true);
+  // 試聴
+  await page.click('#panelBody .list li:nth-child(1) [data-act="pv"]');
+  await wait(700);
+  const pv1 = await page.evaluate(() => window.__ongaku.player.playing);
+  await page.click('#panelBody .list li:nth-child(2) [data-act="pv"]');
+  await wait(700);
+  const pv2 = await page.evaluate(() => window.__ongaku.player.playing && window.__ongaku.player.cur.song.name);
+  await page.click('#panelBody .list li:nth-child(2) [data-act="pv"]');
+  await wait(300);
+  const pv3 = await page.evaluate(() => window.__ongaku.player.playing);
+  check('「▶ 試聴」で音が鳴り、別の曲に切り替え・停止ができる', pv1 && pv2 === 'どんぐり' && !pv3, String(pv2));
   await shot('02-settings-music');
 
   // モードA
