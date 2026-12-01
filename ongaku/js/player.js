@@ -139,6 +139,34 @@ export class Player {
     return pos >= c.duration - 0.05 ? 0 : pos;
   }
 
+  // 効果音を鳴らす（音楽とは別に鳴る）。戻り値：長さ（秒）
+  playEffect(buffer, vol = 1) {
+    const ctx = this.ensureContext();
+    if (ctx.state !== 'running') { try { ctx.resume(); } catch { /* 無視 */ } }
+    this.stopEffect();
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g); g.connect(this.master);
+    src.start();
+    this.fx = { src, g };
+    src.onended = () => { if (this.fx && this.fx.src === src) this.fx = null; };
+    return buffer.duration;
+  }
+
+  stopEffect() {
+    const f = this.fx;
+    if (!f) return;
+    this.fx = null;
+    try {
+      const t = this.ctx.currentTime;
+      f.g.gain.setValueAtTime(f.g.gain.value, t);
+      f.g.gain.linearRampToValueAtTime(0, t + 0.03);
+      f.src.stop(t + 0.04);
+    } catch { /* 無視 */ }
+  }
+
   stopNow() {
     const c = this.cur;
     if (!c) return;

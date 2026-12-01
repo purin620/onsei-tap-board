@@ -3,13 +3,14 @@ import * as DB from './db.js';
 import {
   S, MODES, FUNCS, OBS, VERSION, player, input, saveSettings, currentPlaylist, listSongs, importFiles,
   updateSong, deleteSong, savePlaylist, resetPlaybackPosition, renderStage, renderStart, endLearning,
-  esc, toast, stopPlayback, prepareAround, DEFAULTS, addSamples,
+  esc, toast, stopPlayback, prepareAround, DEFAULTS, addSamples, PATTERNS, enabledEffects, playSfx,
 } from './app.js';
 import { keyLabel } from './input.js';
 import { dialog, confirmDlg, promptDlg, fmtTime, fmtBytes } from './ui.js';
 import { renderRecords } from './records.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { Recorder, canRecord, extOf } from './recorder.js';
+import { EFFECTS } from './sfx.js';
 
 const $ = (s) => document.querySelector(s);
 let tab = 'mode';
@@ -66,7 +67,7 @@ export function initPanel() {
     else v = el.value;
     if (key.startsWith('colors.')) S.settings.colors[key.slice(7)] = v;
     else S.settings[key] = v;
-    if (key === 'mode' || key === 'playlistId' || key === 'order') resetPlaybackPosition();
+    if (key === 'mode' || key === 'playlistId' || key === 'order' || key === 'pattern') resetPlaybackPosition();
     await saveSettings();
     if (!el.dataset.norender) renderTab();
   });
@@ -101,8 +102,54 @@ function funcSelect(key, cur) {
 }
 
 // ---- 学習モード --------------------------------------------------------------
+function patternHtml() {
+  const s = S.settings;
+  return `<div class="sec"><h3>学習の種類</h3>
+    <div class="modecards">
+      <label class="choice"><input type="radio" name="r-pattern" data-set="pattern" value="music" ${s.pattern !== 'sfx' ? 'checked' : ''}><span>♪ ${PATTERNS.music.name}<small>スイッチを押すと音楽が流れる・止まる・変わる</small></span></label>
+      <label class="choice"><input type="radio" name="r-pattern" data-set="pattern" value="sfx" ${s.pattern === 'sfx' ? 'checked' : ''}><span>🔔 ${PATTERNS.sfx.name}<small>スイッチを押すたびに、短い効果音が1回鳴る</small></span></label>
+    </div>
+    <p class="note">開始画面でも切り替えられます。</p></div>`;
+}
+
+// 効果音が鳴る学習の設定
+function tabSfx(body) {
+  const s = S.settings;
+  const on = new Set(enabledEffects().map((e) => e.id));
+  body.innerHTML = `${patternHtml()}
+  <div class="sec"><h3>使う効果音</h3>
+    <p class="note">チェックした効果音を使います。▶ で音を確かめられます。</p>
+    <ul class="list">${EFFECTS.map((e) => `<li>
+      <label class="switchrow" style="flex:1;margin:0"><input type="checkbox" data-fx="${e.id}" ${on.has(e.id) ? 'checked' : ''}> <span class="name">${esc(e.name)}</span></label>
+      <button class="btn small" data-fxpv="${e.id}">▶ きく</button></li>`).join('')}</ul>
+    <div class="field"><button class="btn small" data-fxall="1">ぜんぶ選ぶ</button></div>
+  </div>
+  <div class="sec"><h3>鳴らし方</h3>
+    <h4>押すたびに</h4>
+    ${radios('sfxOrder', [['order', '順番に変わる'], ['random', 'ランダムに変わる'], ['one', '同じ音（1つだけ）']], s.sfxOrder)}
+    ${s.sfxOrder === 'one' ? `<div class="field"><span class="lab">使う音</span><select data-set="sfxOne">${EFFECTS.map((e) => `<option value="${e.id}" ${e.id === s.sfxOne ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>` : ''}
+    <h4>効果音が鳴っている間に押したとき</h4>
+    ${radios('sfxOverlap', [['restart', 'すぐに次の音を鳴らす'], ['ignore', '反応しない（鳴りおわるまで待つ）']], s.sfxOverlap)}
+    <p class="note">「同じ音」は、音と自分の動きの結びつきを分かりやすくしたいとき、「順番」「ランダム」は、いろいろな音を楽しみたいときに向いています。全体の音量は、音楽をながす学習と共通です。</p>
+  </div>`;
+  body.addEventListener('change', async (e) => {
+    const id = e.target.dataset.fx;
+    if (!id) return;
+    const set = new Set([...body.querySelectorAll('[data-fx]')].filter((x) => x.checked).map((x) => x.dataset.fx));
+    if (!set.size) { e.target.checked = true; toast('1つ以上えらんでください'); return; }
+    s.sfxSet = set.size === EFFECTS.length ? null : [...set];
+    await saveSettings();
+  });
+  body.addEventListener('click', async (e) => {
+    const pv = e.target.closest('[data-fxpv]');
+    if (pv) { player.unlock(); playSfx(EFFECTS.find((x) => x.id === pv.dataset.fxpv)); return; }
+    if (e.target.closest('[data-fxall]')) { s.sfxSet = null; await saveSettings(); renderTab(); }
+  });
+}
+
 function tabMode(body) {
   const s = S.settings;
+  if (s.pattern === 'sfx') { tabSfx(body); return; }
   const secs = [3, 5, 10, 15, 30, 60];
   let detail = '';
   if (s.mode === 'toggle' || s.mode === 'hold') {
@@ -132,8 +179,8 @@ function tabMode(body) {
   }
 
   const pls = S.playlists;
-  body.innerHTML = `
-  <div class="sec"><h3>学習モード</h3>
+  body.innerHTML = `${patternHtml()}
+  <div class="sec"><h3>学習モード（音楽をながす学習）</h3>
     <div class="modecards">${Object.entries(MODES).map(([k, m]) => `
       <label class="choice"><input type="radio" name="r-mode" data-set="mode" value="${k}" ${k === s.mode ? 'checked' : ''}><span>${m.short}　${m.name}<small>${m.desc}</small></span></label>`).join('')}</div>
   </div>

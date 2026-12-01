@@ -142,6 +142,12 @@ textarea { width: 100%; min-height: 90px; font-weight: 400; }
 }
 .hint { color: var(--sub); font-size: 14px; font-weight: 400; margin: 14px 0 0; text-align: center; }
 
+/* 学習の種類（開始画面） */
+.pattern { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 0; }
+.pattern button { border: 3px solid var(--line); background: #fff; border-radius: 18px; padding: 14px 8px; font-size: 19px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pattern button span { font-size: 26px; }
+.pattern button[aria-pressed="true"] { border-color: #2E9E5B; background: #EAF6EF; color: #1F6E40; }
+
 /* ---------- 先生用設定 ---------- */
 #panel {
   position: fixed; inset: 0; z-index: 30;

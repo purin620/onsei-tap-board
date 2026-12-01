@@ -290,6 +290,41 @@ function check(name, ok, info = '') { results.push([ok, name, info]); console.lo
   check('録音して曲として追加でき（WAV）、再生用に読み込める', !!recSong && recSong.type === 'audio/wav' && decoded > 1, `長さ ${decoded.toFixed(1)}秒`);
   await page.keyboard.press('Escape');
 
+  // 効果音が鳴る学習（曲がなくても使える）
+  {
+    const c2 = await browser.newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+    const q = await c2.newPage();
+    q.on('pageerror', (e) => errors.push(String(e)));
+    await q.goto(BASE + '?nosamples');
+    await q.waitForFunction(() => window.__ongaku && window.__ongaku.S.students.length > 0);
+    await q.waitForTimeout(300);
+    await q.click('#startPattern [data-pattern="sfx"]');
+    const goOk = await q.waitForSelector('#startGo:not([disabled])', { timeout: 3000 }).then(() => true, () => false);
+    check('効果音の学習は曲がなくても「学習スタート」が押せる', goOk);
+    if (SHOTS) await q.screenshot({ path: path.join(SHOTS, '14-start-sfx.png') });
+    const durs = await q.evaluate(async () => {
+      const m = await import('./js/sfx.js');
+      const ctx = window.__ongaku.player.ensureContext();
+      return m.EFFECTS.map((e) => [e.name, Math.round(m.effectBuffer(ctx, e.id).duration * 10) / 10]);
+    });
+    check('効果音が10個あり、どれも短い音（0.5〜2秒）', durs.length === 10 && durs.every(([, d]) => d >= 0.5 && d <= 2), durs.map((x) => x.join(' ')).join('、'));
+    await q.click('#startGo'); await q.waitForTimeout(500);
+    await q.keyboard.press('Space'); await q.waitForTimeout(150);
+    const a = await q.evaluate(() => ({ p: window.__ongaku.S.sfxPlaying, fx: !!window.__ongaku.player.fx, name: window.__ongaku.S.sfxName }));
+    if (SHOTS) await q.screenshot({ path: path.join(SHOTS, '15-stage-sfx.png') });
+    await q.waitForTimeout(700);
+    await q.keyboard.press('Space'); await q.waitForTimeout(150);
+    const b = await q.evaluate(() => window.__ongaku.S.sfxName);
+    check('押すたびに効果音が鳴り、順番に変わる', a.p && a.fx && a.name === 'ピンポン' && b === 'キラキラ', `${a.name}→${b}`);
+    await q.waitForTimeout(2000);
+    const idle = await q.evaluate(() => window.__ongaku.S.sfxPlaying);
+    check('鳴りおわるとボタンが元の色にもどる', !idle);
+    const ses = await q.evaluate(() => window.__ongaku.S.session);
+    const plays = ses.events.filter((e) => e.type === 'play' && e.sfx).length;
+    check('効果音の学習も記録される', ses.mode === 'sfx' && plays === 2, `鳴った回数 ${plays}`);
+    await c2.close();
+  }
+
   check('エラーが出ていない', errors.length === 0, errors.join(' | ').slice(0, 300));
   await browser.close();
   const ng = results.filter((r) => !r[0]).length;

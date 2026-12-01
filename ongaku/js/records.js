@@ -28,6 +28,10 @@ export function summarize(ses) {
 }
 
 function modeName(ses) {
+  if (ses.mode === 'sfx') {
+    const o = { order: '順番', random: 'ランダム', one: '1つだけ' }[(ses.settingsSnapshot || {}).sfxOrder] || '';
+    return `効果音が鳴る学習${o ? '（' + o + '）' : ''}`;
+  }
   const m = MODES[ses.mode];
   if (!m) return ses.mode || '';
   let t = `${m.short} ${m.name}`;

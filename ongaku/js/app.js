@@ -3,8 +3,9 @@ import * as DB from './db.js';
 import { Player } from './player.js';
 import { InputManager } from './input.js';
 import { sampleFiles } from './samples.js';
+import { EFFECTS, effectBuffer } from './sfx.js';
 
-export const VERSION = '1.3.2';
+export const VERSION = '1.4.0';
 
 // ---- 学習モード・機能の名前 -------------------------------------------
 export const MODES = {
@@ -34,7 +35,17 @@ export const OBS = [
   ['other', 'その他の気付き'],
 ];
 
+export const PATTERNS = {
+  music: { name: '音楽をながす学習', short: 'おんがく' },
+  sfx: { name: '効果音が鳴る学習', short: 'こうかおん' },
+};
+
 export const DEFAULTS = {
+  pattern: 'music', // music: 音楽をながす / sfx: 効果音が鳴る
+  sfxSet: null, // 使う効果音のID（null = ぜんぶ）
+  sfxOrder: 'order', // order: 順番 / random: ランダム / one: 1つだけ
+  sfxOne: 'pinpon',
+  sfxOverlap: 'restart', // restart: 鳴っていても鳴らし直す / ignore: 鳴っている間は反応しない
   mode: 'toggle',
   resume: 'resume', // resume: 止めたところから / restart: 開始位置から
   onEnd: 'stop', // 曲の最後まで流れたら：stop / repeat / next
@@ -88,6 +99,10 @@ export const S = {
   session: null,
   lastAccepted: 0,
   hold: { 1: false, 2: false },
+  sfxPlaying: false,
+  sfxName: '',
+  sfxIdx: 0,
+  sfxTimer: null,
   rawListeners: new Set(),
 };
 
@@ -253,10 +268,11 @@ export async function deleteSong(id) {
 }
 
 // ---- スイッチ入力 → 機能 ------------------------------------------------
-export function isSingleSwitch() { return S.settings.mode !== 'two'; }
+export function isSingleSwitch() { return S.settings.pattern === 'sfx' || S.settings.mode !== 'two'; }
 
 export function funcFor(sw) {
   const s = S.settings;
+  if (s.pattern === 'sfx') return 'sfx';
   if (s.mode === 'two') return s['sw' + sw + 'Func'] || 'none';
   return s.mode; // 1スイッチのモードでは、どのスイッチも同じ働き
 }
@@ -278,12 +294,13 @@ function handleInput(phase, sw, meta) {
 
   const ev = { type: 'input', sw, src: meta.source, key: meta.id || '', func, valid: false };
   if (!func || func === 'none') { ev.reason = '割り当てなし'; log(ev); return; }
-  if (!listSongs().length) { ev.reason = '曲がない'; log(ev); toast('曲が登録されていません（先生の設定から追加）'); return; }
+  if (func !== 'sfx' && !listSongs().length) { ev.reason = '曲がない'; log(ev); toast('曲が登録されていません（先生の設定から追加）'); return; }
   if (now - S.lastAccepted < S.settings.cooldownMs) { ev.reason = '連続入力の防止'; log(ev); return; }
 
   let ok = false;
   const tap = phase === 'tap';
   switch (func) {
+    case 'sfx': ok = doSfx(sw); break;
     case 'toggle': ok = doToggle(sw); break;
     case 'timed': ok = doTimed(sw); break;
     case 'next': ok = doStep(1, sw); break;
@@ -296,9 +313,40 @@ function handleInput(phase, sw, meta) {
     default: ok = false;
   }
   ev.valid = !!ok;
-  if (!ok) ev.reason = func === 'timed' && S.playing ? '再生中のため無効' : '変化なし';
+  if (!ok) ev.reason = func === 'timed' && S.playing ? '再生中のため無効' : func === 'sfx' && S.sfxPlaying ? '効果音が鳴っている間' : '変化なし';
   if (ok) S.lastAccepted = now;
   log(ev);
+  renderStage();
+}
+
+// ---- 効果音が鳴る学習 ----
+export function enabledEffects() {
+  const set = S.settings.sfxSet;
+  const list = EFFECTS.filter((e) => !set || set.includes(e.id));
+  return list.length ? list : EFFECTS;
+}
+
+function doSfx(sw) {
+  const s = S.settings;
+  if (S.sfxPlaying && s.sfxOverlap === 'ignore') return false;
+  const list = enabledEffects();
+  let fx;
+  if (s.sfxOrder === 'one') fx = EFFECTS.find((e) => e.id === s.sfxOne) || list[0];
+  else if (s.sfxOrder === 'random') {
+    const others = list.filter((e) => e.name !== S.sfxName);
+    fx = (others.length ? others : list)[Math.floor(Math.random() * (others.length || list.length))];
+  } else { fx = list[S.sfxIdx % list.length]; S.sfxIdx++; }
+  playSfx(fx);
+  log({ type: 'play', sfx: true, sw, song: fx.name });
+  return true;
+}
+
+export function playSfx(fx) {
+  const buf = effectBuffer(player.ensureContext(), fx.id);
+  const dur = player.playEffect(buf, 1);
+  S.sfxPlaying = true; S.sfxName = fx.name;
+  clearTimeout(S.sfxTimer);
+  S.sfxTimer = setTimeout(() => { S.sfxPlaying = false; renderStage(); }, dur * 1000);
   renderStage();
 }
 
@@ -413,12 +461,13 @@ export function newSession() {
     startAt: Date.now(),
     endAt: null,
     lastAt: Date.now(),
-    mode: S.settings.mode,
+    mode: S.settings.pattern === 'sfx' ? 'sfx' : S.settings.mode,
     settingsSnapshot: {
       timedSec: S.settings.timedSec, sw1Func: S.settings.sw1Func, sw2Func: S.settings.sw2Func,
       cooldownMs: S.settings.cooldownMs, timedDuringPlay: S.settings.timedDuringPlay,
+      sfxOrder: S.settings.sfxOrder,
     },
-    playlistName: pl ? pl.name : '',
+    playlistName: S.settings.pattern === 'sfx' ? '（効果音）' : (pl ? pl.name : ''),
     events: [],
     obs: Object.fromEntries(OBS.map(([k]) => [k, 0])),
     obsEvents: [],
@@ -469,6 +518,7 @@ export async function startLearning() {
 
 export async function endLearning() {
   if (S.playing) stopPlayback('stop', { reason: '学習終了' });
+  player.stopEffect(); S.sfxPlaying = false;
   S.started = false;
   const ses = S.session;
   if (ses) { ses.endAt = Date.now(); await saveSessionNow(); }
@@ -492,6 +542,7 @@ const ICONS = {
   stop: '<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="28" y="28" width="44" height="44" rx="8" fill="currentColor"/></svg>',
   next: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M22 26 L54 50 L22 74 Z M48 26 L80 50 L48 74 Z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/></svg>',
   prev: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M78 26 L46 50 L78 74 Z M52 26 L20 50 L52 74 Z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/></svg>',
+  bell: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 16c-15 0-25 12-25 27v15l-8 12h66l-8-12V43c0-15-10-27-25-27z" fill="currentColor"/><circle cx="50" cy="80" r="8" fill="currentColor"/></svg>',
   note: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M40 70 V26 L76 18 V62" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/><ellipse cx="31" cy="71" rx="12" ry="9" fill="currentColor"/><ellipse cx="67" cy="63" rx="12" ry="9" fill="currentColor"/></svg>',
 };
 
@@ -500,6 +551,7 @@ export function look(func, sw) {
   const p = S.playing;
   const two = S.settings.mode === 'two';
   switch (func) {
+    case 'sfx': return S.sfxPlaying ? { color: c.active, icon: 'note', label: S.sfxName } : { color: c.idle, icon: 'bell', label: 'おしてね' };
     case 'toggle': return p ? { color: c.active, icon: 'stop', label: 'とめる' } : { color: c.idle, icon: 'play', label: 'きく' };
     case 'timed':
       if (!p) return { color: c.idle, icon: 'play', label: 'きく' };
@@ -527,7 +579,8 @@ function paintButton(el, func, sw) {
 
 export function renderStage() {
   const s = S.settings;
-  const two = s.mode === 'two';
+  const sfx = s.pattern === 'sfx';
+  const two = !sfx && s.mode === 'two';
   document.body.dataset.layout = two ? 'two' : 'one';
   document.body.dataset.size = s.buttonSize;
   $('#one').hidden = two;
@@ -536,12 +589,17 @@ export function renderStage() {
     paintButton($('#btnL'), s.sw1Func, 1);
     paintButton($('#btnR'), s.sw2Func, 2);
   } else {
-    paintButton($('#btn1'), s.mode, 1);
+    paintButton($('#btn1'), sfx ? 'sfx' : s.mode, 1);
   }
   const song = currentSong();
   const title = $('#title');
-  title.hidden = !s.showTitle || !song;
-  title.textContent = song ? song.name : '';
+  if (sfx) {
+    // 効果音のときは、ボタンの中に名前が出るので曲名の欄は空ける
+    title.hidden = !s.showTitle; title.textContent = '';
+  } else {
+    title.hidden = !s.showTitle || !song;
+    title.textContent = song ? song.name : '';
+  }
   renderObsBar();
   for (const fn of S.rawListeners) if (fn.onState) fn.onState();
 }
@@ -586,19 +644,25 @@ export function renderStart() {
   const list = listSongs();
   const pl = currentPlaylist();
   const m = MODES[s.mode];
+  const sfx = s.pattern === 'sfx';
+  for (const b of document.querySelectorAll('#startPattern [data-pattern]')) b.setAttribute('aria-pressed', String(b.dataset.pattern === s.pattern));
   let detail = '';
   if (s.mode === 'timed') detail = `（${s.timedSec}秒）`;
   if (s.mode === 'two') detail = `（スイッチ1：${FUNCS[s.sw1Func]}／スイッチ2：${FUNCS[s.sw2Func]}）`;
-  $('#startInfo').innerHTML = `
+  const fxOrder = { order: '順番に', random: 'ランダムに', one: '1つだけ' }[s.sfxOrder];
+  const fxOne = (EFFECTS.find((e) => e.id === s.sfxOne) || {}).name;
+  $('#startInfo').innerHTML = sfx ? `
+    <div><span class="k">効果音</span><span class="v">${enabledEffects().length}種類を${fxOrder}${s.sfxOrder === 'one' ? `（${esc(fxOne)}）` : ''}</span></div>
+    <div><span class="k">記録</span><span class="v">${s.recordOn ? 'する' : 'しない'}</span></div>` : `
     <div><span class="k">モード</span><span class="v">${m.short}　${m.name}${esc(detail)}</span></div>
     <div><span class="k">プレイリスト</span><span class="v">${esc(pl ? pl.name : '-')}（${list.length}曲）</span></div>
     <div><span class="k">記録</span><span class="v">${s.recordOn ? 'する' : 'しない'}</span></div>`;
   const sel = $('#startStudent');
   sel.innerHTML = S.students.map((x) => `<option value="${x.id}" ${x.id === s.studentId ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
-  $('#startGo').disabled = !list.length;
+  $('#startGo').disabled = !sfx && !list.length;
   // Service Worker が使えない＝ロイロノートなどアプリの中のブラウザで開いている可能性が高い
   $('#startInApp').hidden = 'serviceWorker' in navigator;
-  $('#startNoSongs').hidden = !!list.length;
+  $('#startNoSongs').hidden = sfx || !!list.length;
 }
 
 export function esc(t) {
@@ -669,6 +733,13 @@ export async function boot({ openPanel }) {
 
   $('#startGo').addEventListener('click', () => startLearning());
   $('#startSettings').addEventListener('click', () => openPanel());
+  $('#startPattern').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-pattern]');
+    if (!b) return;
+    S.settings.pattern = b.dataset.pattern;
+    player.unlock();
+    await saveSettings(); renderStart();
+  });
   $('#startStudent').addEventListener('change', async (e) => {
     S.settings.studentId = e.target.value; await saveSettings(); renderStart();
   });
