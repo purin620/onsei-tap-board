@@ -5,7 +5,7 @@ import { InputManager } from './input.js';
 import { sampleFiles } from './samples.js';
 import { EFFECTS, effectBuffer } from './sfx.js';
 
-export const VERSION = '1.5.0';
+export const VERSION = '1.5.1';
 
 // ---- 学習モード・機能の名前 -------------------------------------------
 export const MODES = {
@@ -98,7 +98,7 @@ export const S = {
   started: false,
   panelOpen: false,
   session: null,
-  lastAccepted: 0,
+  lastAccepted: { 1: -1e9, 2: -1e9 }, // 誤入力防止はスイッチごと（2スイッチで、別のスイッチの入力を消さない）
   hold: { 1: false, 2: false },
   sfxPlaying: false,
   sfxName: '',
@@ -297,7 +297,7 @@ function handleInput(phase, sw, meta) {
   const ev = { type: 'input', sw, src: meta.source, key: meta.id || '', func, valid: false };
   if (!func || func === 'none') { ev.reason = '割り当てなし'; log(ev); return; }
   if (func !== 'sfx' && !listSongs().length) { ev.reason = '曲がない'; log(ev); toast('曲が登録されていません（先生の設定から追加）'); return; }
-  if (now - S.lastAccepted < S.settings.cooldownMs) { ev.reason = '連続入力の防止'; log(ev); return; }
+  if (now - (S.lastAccepted[sw] ?? -1e9) < S.settings.cooldownMs) { ev.reason = '連続入力の防止'; log(ev); return; }
 
   let ok = false;
   const tap = phase === 'tap';
@@ -316,7 +316,7 @@ function handleInput(phase, sw, meta) {
   }
   ev.valid = !!ok;
   if (!ok) ev.reason = func === 'timed' && S.playing ? '再生中のため無効' : func === 'sfx' && S.sfxPlaying ? '効果音が鳴っている間' : '変化なし';
-  if (ok) S.lastAccepted = now;
+  if (ok) S.lastAccepted[sw] = now;
   log(ev);
   renderStage();
 }
@@ -404,10 +404,17 @@ function moveTo(i) {
 function startPlayback(offset, info = {}) {
   const song = currentSong();
   if (!song) return;
+  // 表示はすぐ変える（押した→変わった、がすぐ分かるように）。記録は実際に鳴り始めてから付ける
   S.playing = true; S.hasPlayed = true;
-  log({ type: 'play', sw: info.sw, songId: song.id, song: song.name, from: Math.round(offset * 10) / 10 });
   renderStage();
-  player.play(song, offset).catch((e) => {
+  player.play(song, offset).then((ok) => {
+    if (!ok) return; // 準備中に止められた
+    log({ type: 'play', sw: info.sw, songId: song.id, song: song.name, from: Math.round(offset * 10) / 10 });
+    if (player.ctx && player.ctx.state !== 'running') {
+      toast('音が出ない状態です。画面を一度タッチしてから、もう一度押してください。', 6000);
+      log({ type: 'error', song: song.name, message: '音声が停止中（' + player.ctx.state + '）' });
+    }
+  }).catch((e) => {
     S.playing = false; clearTimer(); renderStage();
     toast('「' + song.name + '」を再生できませんでした。ファイルの形式を確認してください。');
     log({ type: 'error', song: song.name, message: String(e && e.message || e) });
@@ -491,9 +498,23 @@ export function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => saveSessionNow(), 1200);
 }
+let saveFailedShown = false;
+// 戻り値：保存できたら true。失敗したら先生に知らせて、少しあとにもう一度ためす
 export async function saveSessionNow() {
   clearTimeout(saveTimer);
-  if (S.session) await DB.put('sessions', S.session).catch(() => {});
+  if (!S.session) return true;
+  try {
+    await DB.put('sessions', S.session);
+    if (saveFailedShown) { saveFailedShown = false; toast('学習記録を保存できました'); }
+    return true;
+  } catch {
+    if (!saveFailedShown) {
+      saveFailedShown = true;
+      toast('学習記録を保存できませんでした。iPadの空き容量を確認してください。自動でもう一度ためします。', 8000);
+    }
+    saveTimer = setTimeout(() => saveSessionNow(), 5000);
+    return false;
+  }
 }
 
 export function addObservation(key) {
@@ -509,7 +530,7 @@ let wakeLock = null;
 export async function startLearning() {
   player.unlock();
   S.started = true;
-  S.pos = 0; S.hasPlayed = false; S.idx = 0; S.lastAccepted = 0;
+  S.pos = 0; S.hasPlayed = false; S.idx = 0; S.lastAccepted = { 1: -1e9, 2: -1e9 };
   S.session = S.settings.recordOn ? newSession() : null;
   if (S.session) await saveSessionNow();
   prepareAround();

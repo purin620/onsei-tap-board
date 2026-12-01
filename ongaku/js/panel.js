@@ -386,7 +386,7 @@ async function recordDialog(pl) {
         const buf = await new Promise((ok, ng) => {
           result.blob.arrayBuffer().then((ab) => { const p = ctx.decodeAudioData(ab, ok, ng); if (p && p.then) p.then(ok, ng); }, ng);
         });
-        pv = ctx.createBufferSource(); pv.buffer = buf; pv.connect(ctx.destination); pv.start();
+        pv = ctx.createBufferSource(); pv.buffer = buf; pv.connect(player.master); pv.start(); // 全体の音量を通す
       } catch {
         g('#rMsg').textContent = 'この録音を再生できませんでした。録りなおしてください。';
       }
@@ -748,5 +748,6 @@ export async function endDialog(ses) {
     box.querySelector('#okBtn').addEventListener('click', () => { ses.memo = box.querySelector('#memo').value; close('ok'); });
   });
   ses.obs = counts;
-  await DB.put('sessions', ses);
+  try { await DB.put('sessions', ses); }
+  catch { toast('学習記録を保存できませんでした。iPadの空き容量を確認してください。', 8000); }
 }

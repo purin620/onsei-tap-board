@@ -116,7 +116,7 @@ export async function renderRecords(body, { rerender }) {
       ses.obs[k] = Math.max(0, (ses.obs[k] || 0) + d);
       if (d > 0) ses.obsEvents.push({ t: Date.now(), key: k });
       pm.parentElement.querySelector('b').textContent = ses.obs[k];
-      if (id === 'live') scheduleSave(); else await DB.put('sessions', ses);
+      if (id === 'live') scheduleSave(); else await DB.put('sessions', ses).catch(() => toast('保存できませんでした'));
       return;
     }
     const del = e.target.closest('[data-delses]');
@@ -134,7 +134,7 @@ export async function renderRecords(body, { rerender }) {
     if (!ses) return;
     ses.memo = t.value;
     if (id === 'live') scheduleSave();
-    else { clearTimeout(t._tm); t._tm = setTimeout(() => DB.put('sessions', ses), 600); }
+    else { clearTimeout(t._tm); t._tm = setTimeout(() => DB.put('sessions', ses).catch(() => toast('メモを保存できませんでした')), 600); }
   });
 }
 

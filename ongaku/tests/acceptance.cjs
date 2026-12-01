@@ -185,6 +185,16 @@ function check(name, ok, info = '') { results.push([ok, name, info]); console.lo
   check('D: スイッチ1（Space）で再生・停止', s.playing !== p1 || !s.playing);
   const boxL2 = await page.locator('#btnL').boundingBox();
   check('D: 再生状態が変わってもボタンの位置が変わらない', JSON.stringify(boxL1) === JSON.stringify(boxL2));
+  // 左をタッチした直後に、右のボタンへスイッチコントロールの「選択」（click だけ）が来ても無視しない
+  if ((await st()).playing) await press('Space');
+  await wait(600);
+  const iBefore = (await st()).idx;
+  await page.click('#btnL');
+  await page.evaluate(() => document.querySelector('#btnR').click());
+  await wait(300);
+  s = await st();
+  check('D: 左のタッチ直後でも、右ボタンへの別の選択が無視されない', s.idx === (iBefore + 1) % 3, `idx ${iBefore}->${s.idx}`);
+  await wait(600);
   await shot('09-stage-two-b');
 
   // モードE
@@ -238,6 +248,15 @@ function check(name, ok, info = '') { results.push([ok, name, info]); console.lo
   const [bk] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="bkAll"]')]);
   const bkPath = path.join(dir, 'backup.ongaku');
   await bk.saveAs(bkPath);
+  // こわれた（最後まで保存されていない）バックアップでは、いまのデータを消さない
+  const countAll = () => page.evaluate(() => new Promise((res) => { const r = indexedDB.open('ongaku-switch'); r.onsuccess = () => { const tx = r.result.transaction(['sessions', 'songs']); const a = tx.objectStore('sessions').count(); const b = tx.objectStore('songs').count(); tx.oncomplete = () => res([a.result, b.result]); }; }));
+  const bkBefore = await countAll();
+  const full = fs.readFileSync(bkPath);
+  await page.setInputFiles('#rsIn', { name: 'broken.ongaku', mimeType: 'application/octet-stream', buffer: full.subarray(0, full.length - 5000) });
+  await page.click('#dialog [data-close="ok"]');
+  await page.waitForFunction(() => /復元できませんでした/.test(document.querySelector('#toast').textContent), null, { timeout: 10000 });
+  const after = await countAll();
+  check('こわれたバックアップで復元に失敗しても、学習記録と曲が消えない', JSON.stringify(bkBefore) === JSON.stringify(after) && bkBefore[0] > 0, `記録・曲 ${bkBefore} → ${after}`);
   await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('ongaku-switch'); r.onsuccess = () => { const tx = r.result.transaction(['songs', 'audio'], 'readwrite'); tx.objectStore('songs').clear(); tx.objectStore('audio').clear(); tx.oncomplete = res; }; }));
   page.once('dialog', (d) => d.accept());
   await page.setInputFiles('#rsIn', { name: 'backup.ongaku', mimeType: 'application/octet-stream', buffer: fs.readFileSync(bkPath) });

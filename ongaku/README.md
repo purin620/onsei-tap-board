@@ -18,6 +18,7 @@ YouTubeのように操作ボタンが隠れたり、2回押しが必要になっ
 | [docs/CHECKLIST.md](docs/CHECKLIST.md) | 動作確認チェックリスト（自動確認の結果と、iPad実機で確認する項目） |
 | [docs/DEVLOG.md](docs/DEVLOG.md) | 開発記録・仮に決めた仕様・今後の機能追加の候補 |
 | [CODEX_REVIEW.md](CODEX_REVIEW.md) | Codex（ほかのAI）に評価を頼むときの依頼文と観点 |
+| [CODEX_REVIEW_RESULT.md](CODEX_REVIEW_RESULT.md) | Codex の評価結果と、その対応 |
 
 ## 公開URL
 

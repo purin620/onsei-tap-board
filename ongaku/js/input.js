@@ -112,6 +112,7 @@ export class InputManager {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       this.lastPointerAt = performance.now();
+      el._lastPointerAt = this.lastPointerAt; // ボタンごとに覚える（2スイッチで別のボタンの入力を消さない）
       const s = this.getSettings();
       this.onRaw({ phase: 'down', id: 'touch', key: '画面タッチ', sw, repeat: this.pointers.size > 0 });
       if (!s.touchEnabled) return;
@@ -125,6 +126,7 @@ export class InputManager {
       const psw = this.pointers.get(e.pointerId);
       this.pointers.delete(e.pointerId);
       this.lastPointerAt = performance.now();
+      el._lastPointerAt = this.lastPointerAt;
       this.onRaw({ phase: 'up', id: 'touch', key: '画面タッチ', sw: psw, repeat: false });
       this.onInput('up', psw, { source: 'touch' });
     };
@@ -134,8 +136,10 @@ export class InputManager {
     el.addEventListener('click', (e) => {
       e.preventDefault();
       const now = performance.now();
-      // 直前のタッチやキー入力から来た click は二重になるので無視
-      if (now - this.lastPointerAt < 1000 || now - this.lastKeyAt < 600) return;
+      // 同じボタンへの直前のタッチから来た click は二重になるので無視（ほかのボタンの入力は無視しない）
+      if (now - (el._lastPointerAt || -1e9) < 1000) return;
+      // キーでボタンが押された扱いになった click も無視（ボタンにフォーカスがあるときだけ起こる）
+      if (document.activeElement === el && now - this.lastKeyAt < 600) return;
       if (!this.getSettings().touchEnabled) return;
       this.onRaw({ phase: 'tap', id: 'click', key: 'スイッチコントロール等の選択', sw, repeat: false });
       this.onInput('tap', sw, { source: 'click' });
