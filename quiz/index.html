@@ -45,6 +45,7 @@ body {
 }
 .app {
   height: 100%;
+  height: 100dvh; /* Safariのアドレスバーや画面分割でも、見えている高さに合わせる */
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 32vw) minmax(0, 1fr);
@@ -230,7 +231,15 @@ body {
   max-width: calc(100% - 32px);
 }
 button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .k, .hana, .confetti i { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .k, .hana, .confetti i, .k.glow, .tab.glow, .stamp.big, #bigStamp::before, #stampScr.party, #stampScr.party #stampTitle { transition: none; animation: none; }
+  .firework { display: none; }
+}
+/* 先生の設定「えんしゅつを ひかえめに」 */
+.calm .k, .calm .hana, .calm .confetti i, .calm .stamp.big, .calm #bigStamp::before, .calm #stampScr.party, .calm #stampScr.party #stampTitle { transition: none; animation: none; }
+.calm .firework, .calm .confetti { display: none; }
+.answer:disabled { opacity: .45; box-shadow: none; }
+.empty { position: fixed; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; background: var(--bg); text-align: center; padding: 16px; font: 900 5vmin/1.5 var(--kana); color: var(--sub); }
 
 /* たて向き：写真を上に小さく */
 @media (orientation: portrait) {
@@ -239,12 +248,12 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     grid-template-rows: auto auto minmax(0, 1fr) auto;
     grid-template-areas: "pic pic" "say say" "board board" "tabs tabs";
   }
-  .pic { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto; height: 30vh; }
-  .ask { grid-column: 2; grid-row: 1; }
-  .photo { grid-column: 1; grid-row: 1 / 4; }
+  .pic { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto minmax(0, 1fr); height: 30vh; height: 30dvh; align-content: center; }
+  .photo { grid-column: 1; grid-row: 1 / 5; }
+  .hint { grid-column: 2; grid-row: 1; }
   .dots { grid-column: 2; grid-row: 2; }
-  .answer { grid-column: 2; grid-row: 3; padding: 2.4vmin 4vmin; }
-  .hint { grid-column: 2; grid-row: 2; }
+  .mystamps { grid-column: 2; grid-row: 3; }
+  .answer { grid-column: 2; grid-row: 4; align-self: end; padding: 2.4vmin 4vmin; }
   .k { font-size: 6vmin; }
   #t-yoon .k { font-size: 3.6vmin; }
   #t-yoon .k.two { font-size: 4.6vmin; }
@@ -403,6 +412,12 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     <label>声
       <select id="voice"><option value="">自動（日本語）</option></select>
     </label>
+    <label>スタンプの えんしゅつ
+      <select id="calm">
+        <option value="0">ふつう（はなび・回転あり）</option>
+        <option value="1">ひかえめ（動きを少なく）</option>
+      </select>
+    </label>
 
     <h3>問題ファイルを読み込む</h3>
     <p class="note">先生から受け取った問題ファイル（.json）を選ぶと、このiPadに問題が登録されます。写真はインターネットには送られません。</p>
@@ -416,6 +431,7 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     <button type="button" class="close" id="closePanel">とじる</button>
   </div>
 </div>
+<div class="empty" id="empty">よみこみ中…</div>
 <div class="warn" id="warn" hidden></div>
 
 <script src="mondai.js"></script>
@@ -461,7 +477,8 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   var COLORS = ["var(--pink)", "var(--yellow)", "var(--green)", "var(--blue)"];
   var PRAISE = ["すごいね！", "やったね！", "よく わかったね！", "かんぺき！"];
 
-  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  // 読むとき store(k)、書くとき store(k, v) → 書けたら true
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); return true; } catch (e) { return v === undefined ? null : false; } }
   function $(id) { return document.getElementById(id); }
 
   var text = [];
@@ -530,6 +547,7 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   build("t-yoon", YOON);
 
   function press(b) {
+    if (phase !== "input") return;
     var ch = b.dataset.ch;
     text = text.concat([ch]);
     render();
@@ -544,8 +562,8 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
       if (b && b.dataset.ch) press(b);
     });
   });
-  $("back").addEventListener("click", function () { text = text.slice(0, -1); render(); if (hintOn) showHint(); });
-  $("clear").addEventListener("click", function () { text = []; render(); if (hintOn) showHint(); });
+  $("back").addEventListener("click", function () { if (phase !== "input") return; text = text.slice(0, -1); render(); if (hintOn) showHint(); });
+  $("clear").addEventListener("click", function () { if (phase !== "input") return; text = []; render(); if (hintOn) showHint(); });
 
   var tabs = document.querySelectorAll(".tab");
   function openTab(id) {
@@ -570,10 +588,15 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   }
   // claude.ai の中で開いたときは、追加した問題をサーバーに保存（どの端末でも消えない）
   var cloud = null;
+  var cloudGaveUp = false;
   var cloudReady = (window.claude && window.claude.use)
-    ? Promise.all([window.claude.use("db"), window.claude.use("assets")]).then(function (r) {
-        if (r[0] && r[1]) { cloud = { db: r[0], assets: r[1] }; var n = $("saveNote"); if (n) n.textContent = "追加した問題は保存され、次に開いたときも残ります。"; }
-      }).catch(function () {})
+    ? Promise.race([
+        Promise.all([window.claude.use("db"), window.claude.use("assets")]).then(function (r) {
+          if (cloudGaveUp) return;
+          if (r[0] && r[1]) { cloud = { db: r[0], assets: r[1] }; var n = $("saveNote"); if (n) n.textContent = "追加した問題は保存され、次に開いたときも残ります。"; }
+        }).catch(function () {}),
+        new Promise(function (res) { setTimeout(function () { cloudGaveUp = true; res(); }, 10000); })
+      ])
     : Promise.resolve();
   function toBlob(dataUrl) {
     var m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
@@ -600,22 +623,25 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
       cur.onerror = function () { cb(out); };
     });
   }
-  function putMine(item, cb) {
+  function putMine(item, cb, fail) {
+    fail = fail || function (m) { showWarn(m); };
     if (cloud) {
       // 写真は問題といっしょに保存する（iPadで画像のリンクが開けないことがあるため）
       var blob = toBlob(item.img);
       cloud.assets.upload(blob, { type: blob.type }).then(function (up) { return up.id; }, function () { return ""; }).then(function (assetId) {
         var ref = cloud.db.collection("mondai").doc();
         return ref.set({ img: item.img, asset: assetId, kotae: item.kotae, namae: item.namae, t: Date.now() }).then(function () { return ref.id; });
-      }).then(cb).catch(function () { showWarn("保存できませんでした。もう一度ためしてください。"); });
+      }).then(cb, function () { fail("保存できませんでした。もう一度ためしてください。"); });
       return;
     }
     openDB(function (d) {
-      if (!d) { showWarn("このiPadでは保存できませんでした。"); return; }
-      var tx = d.transaction("mondai", "readwrite");
-      var req = tx.objectStore("mondai").add(item);
-      tx.oncomplete = function () { cb(req.result); };
-      tx.onerror = function () { showWarn("保存できませんでした（容量がいっぱいかもしれません）。"); };
+      if (!d) { fail("このiPadでは保存できませんでした。"); return; }
+      try {
+        var tx = d.transaction("mondai", "readwrite");
+        var req = tx.objectStore("mondai").add(item);
+        tx.oncomplete = function () { cb(req.result); };
+        tx.onerror = tx.onabort = function () { fail("保存できませんでした（容量がいっぱいかもしれません）。"); };
+      } catch (e) { fail("保存できませんでした。"); }
     });
   }
   function delMine(m, cb) {
@@ -632,34 +658,35 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
 
   // ---- クイズ ----
   var quiz = [], idx = 0, miss = 0, hintOn = false, doneCount = 0;
+  // いまの画面: load（読みこみ中）/ empty（問題なし）/ input（答えを入れる）/ judging（判定まち）/ ok / ng / video / stamp / fin
+  // それぞれの画面で受けつける操作だけを通す（連打や、おくれて届く処理で別の問題に進まないように）
+  var phase = "load";
   function norm(s) { return String(s).replace(/[\s　・]/g, ""); }
 
   // はじめから入っている問題のうち、けした（かくした）もの
   var hidden = [];
   // 「せんせい」をつける問題
   var sensei = [], san = [];
-  function loadHidden(cb) {
+  // 読みこんだ結果は cb(apply) で返し、apply() を呼んだときだけ反映する（古い読みこみが後から上書きしないように）
+  function fetchHidden(cb) {
+    function done(h, se, sa) { cb(function () { hidden = h; sensei = se; san = sa; }); }
     if (cloud) {
       Promise.all([cloud.db.doc("settings/kakusu").get(), cloud.db.doc("settings/sensei").get(), cloud.db.doc("settings/san").get()]).then(function (r) {
-        hidden = (r[0].exists && r[0].data().list) || [];
-        sensei = (r[1].exists && r[1].data().list) || [];
-        san = (r[2].exists && r[2].data().list) || [];
-        cb();
-      }).catch(function () { cb(); });
+        done((r[0].exists && r[0].data().list) || [], (r[1].exists && r[1].data().list) || [], (r[2].exists && r[2].data().list) || []);
+      }).catch(function () { cb(function () {}); });
       return;
     }
-    try { hidden = JSON.parse(store("quiz.hidden") || "[]"); } catch (e) { hidden = []; }
-    try { sensei = JSON.parse(store("quiz.sensei") || "[]"); } catch (e) { sensei = []; }
-    try { san = JSON.parse(store("quiz.san") || "[]"); } catch (e) { san = []; }
-    cb();
+    function rd(k) { try { return JSON.parse(store(k) || "[]"); } catch (e) { return []; } }
+    done(rd("quiz.hidden"), rd("quiz.sensei"), rd("quiz.san"));
   }
+  function loadHidden(cb) { fetchHidden(function (apply) { apply(); cb(); }); }
   function saveSensei(cb) {
     if (cloud) {
       Promise.all([cloud.db.doc("settings/sensei").set({ list: sensei }), cloud.db.doc("settings/san").set({ list: san })])
         .then(function () { cb(); }).catch(function () { showWarn("保存できませんでした。"); });
       return;
     }
-    store("quiz.sensei", JSON.stringify(sensei)); store("quiz.san", JSON.stringify(san)); cb();
+    if (store("quiz.sensei", JSON.stringify(sensei)) && store("quiz.san", JSON.stringify(san))) cb(); else showWarn("保存できませんでした（このiPadの保存領域）。");
   }
   // よびかた：""（なし）/ "san" / "sensei"
   function honorOf(key) { return sensei.indexOf(key) >= 0 ? "sensei" : san.indexOf(key) >= 0 ? "san" : ""; }
@@ -672,44 +699,55 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   var HONOR_TEXT = { "": "", san: "さん", sensei: "せんせい" };
   function saveHidden(cb) {
     if (cloud) { cloud.db.doc("settings/kakusu").set({ list: hidden }).then(cb).catch(function () { showWarn("保存できませんでした。"); }); return; }
-    store("quiz.hidden", JSON.stringify(hidden)); cb();
+    if (store("quiz.hidden", JSON.stringify(hidden))) cb(); else showWarn("保存できませんでした（このiPadの保存領域）。");
   }
-  function baseKey(i) { return "b" + i; }
+  // はじめから入っている問題の固定ID（mondai の id。ない時は今までどおり並び順）
+  function baseKey(i) { var m = (window.MONDAI || [])[i]; return (m && m.id) || "b" + i; }
 
-  function loadVideos(cb) {
-    if (!cloud) { videos = {}; return cb(); }
+  function fetchVideos(cb) {
+    if (!cloud) return cb(function () { videos = {}; });
     Promise.all([cloud.db.collection("douga").get(), cloud.assets.list().catch(function () { return null; })]).then(function (r) {
-      var urls = {}; videos = {};
+      var urls = {}, vs = {};
       if (r[1] && r[1].assets) r[1].assets.forEach(function (a) { urls[a.id] = a.url; });
       r[0].docs.forEach(function (d) {
         var v = d.data();
-        videos[d.id] = { asset: v.asset || "", url: v.asset ? (urls[v.asset] || ("/_blob/" + v.asset)) : "", chunks: v.chunks || 0, ver: v.ver || "", type: v.type || "video/mp4" };
+        vs[d.id] = { asset: v.asset || "", url: v.asset ? (urls[v.asset] || ("/_blob/" + v.asset)) : "", chunks: v.chunks || 0, ver: v.ver || "", type: v.type || "video/mp4" };
       });
-      cb();
-    }).catch(function () { cb(); });
+      cb(function () { videos = vs; });
+    }).catch(function () { cb(function () {}); });
   }
+  function loadVideos(cb) { fetchVideos(function (apply) { apply(); cb(); }); }
   // ---- すすみぐあいの保存（アプリをとじて開き直しても、同じ問題から再開する） ----
   // 正解したときと、先生が「さいしょから」にしたときだけ次へ進む／リセットされる
   var ready = false, gen = 0;
   function loadProg() { try { return JSON.parse(store("quiz.prog") || "null"); } catch (e) { return null; } }
+  var progWarned = false;
   function saveProg(i, st) {
-    if (!ready) return;
-    if (i >= quiz.length) { store("quiz.prog", ""); return; }
-    store("quiz.prog", JSON.stringify({ keys: quiz.map(function (q) { return q.key; }), idx: i, stamps: st }));
+    if (!ready || !quiz.length) return;
+    var ok = i >= quiz.length ? store("quiz.prog", "") : store("quiz.prog", JSON.stringify({ keys: quiz.map(function (q) { return q.key; }), idx: i, stamps: st }));
+    // 保存できない時は先生に一度だけ知らせる（プライベートブラウズなど）
+    if (!ok && !progWarned) { progWarned = true; showWarn("とちゅうの問題を保存できません。とじると さいしょからに なります。"); }
   }
   function resetQuiz(focus) { store("quiz.prog", ""); loadQuiz(focus); }
   function loadQuiz(focus) {
     var src = store("quiz.src2") || "both", my = ++gen;
-    loadHidden(function () { loadVideos(function () { if (my === gen) buildQuiz(src, focus, my); }); });
+    // 設定・動画・追加した問題を ぜんぶ読みこんでから、いちばん新しい読みこみの結果だけを まとめて反映
+    fetchHidden(function (applyH) { fetchVideos(function (applyV) { getMine(function (mine) {
+      if (my !== gen) return;
+      applyH(); applyV();
+      buildQuiz(src, focus, mine);
+    }); }); });
   }
-  function buildQuiz(src, focus, my) {
+  function buildQuiz(src, focus, mine) {
     var base = (window.MONDAI || []).map(function (m, i) { return { key: baseKey(i), img: m.shashin, kotae: m.kotae, namae: m.namae }; })
       .filter(function (q) { return hidden.indexOf(q.key) < 0; });
-    getMine(function (mine) {
-      if (my !== gen) return;
+    (function () {
       mine = mine.map(function (m) { return { key: m.id != null ? "m" + m.id : "", img: m.img, kotae: m.kotae, namae: m.namae }; });
       quiz = src === "app" ? base : src === "mine" ? mine : base.concat(mine);
-      if (!quiz.length) quiz = base.length ? base : mine;
+      if (!quiz.length && src !== "both" && (base.length || mine.length)) {
+        quiz = base.length ? base : mine;
+        showWarn(src === "mine" ? "追加した問題が ないので、はじめからの問題を出しています。" : "はじめからの問題が ないので、追加した問題を出しています。");
+      }
       quiz.forEach(function (q) { q.honor = HONOR_TEXT[honorOf(q.key)]; });
       idx = 0; doneCount = 0; stamps = 0;
       var prog = focus ? null : loadProg();
@@ -729,7 +767,7 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
         if (f >= 0) idx = f;
       }
       show();
-    });
+    })();
   }
 
   // ---- スタンプ ----
@@ -752,6 +790,18 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   function show() {
     var q = quiz[idx];
     text = []; render(); miss = 0; clearHint();
+    if (!$("videoScr").hidden) closeVideo();
+    releaseVideos();
+    ["ok", "ng", "fin", "stampScr", "videoScr"].forEach(function (id) { $(id).hidden = true; });
+    if (!q) {
+      phase = "empty";
+      $("photo").removeAttribute("src"); $("dots").innerHTML = "";
+      $("empty").textContent = "もんだいが ありません。（せんせい：右下の⚙を ながおしして 問題を追加・設定してください）";
+      $("empty").hidden = false; $("answer").disabled = true;
+      return;
+    }
+    $("empty").hidden = true; $("answer").disabled = false;
+    phase = "input";
     openTab("t-seion");
     $("photo").src = q ? q.img : "";
     // いまの区切り（5問など）だけ点で見せる → あと何問かわかる
@@ -763,7 +813,6 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
       dots.appendChild(d);
     }
     drawStamps($("mystamps"));
-    ["ok", "ng", "fin", "stampScr", "videoScr"].forEach(function (id) { $(id).hidden = true; });
     saveProg(idx, stamps);
   }
 
@@ -773,25 +822,30 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   }
 
   $("answer").addEventListener("click", function () {
+    if (phase !== "input") return;
     if (!text.length) { speak("もじを おしてね"); return; }
-    var right = isRight();
-    var u = speak(text.join(""));
-    var go = function () {
-      if (right) showOK(); else showNG();
-    };
-    // 入力したことばを読んでから、けっかを出す
+    // 最初の1回で答えを確定し、判定が出るまで入力と「こたえる」を止める
+    phase = "judging"; $("answer").disabled = true;
+    var typed = text.join(""), right = isRight(), at = idx;
+    var u = speak(typed);
+    // 入力したことばを読んでから、けっかを出す（読み上げが止まっても長く待たせない）
     var fired = false;
-    function once() { if (!fired) { fired = true; go(); } }
-    if (u) { u.onend = once; u.onerror = once; setTimeout(once, 1200 + text.length * 600); } else once();
+    function once() {
+      if (fired) return; fired = true;
+      if (phase !== "judging" || idx !== at) return;
+      if (right) showOK(typed); else showNG();
+    }
+    if (u) { u.onend = once; u.onerror = once; setTimeout(once, Math.min(2500, 700 + typed.length * 350)); } else once();
   });
 
-  function showOK() {
+  function showOK(typed) {
     var q = quiz[idx];
+    phase = "ok";
     var ni = idx + 1, sz = setSize();
     saveProg(ni, stamps + (ni % sz === 0 || ni >= quiz.length ? 1 : 0)); // 正解したら、つぎの問題から再開
 
     var p = PRAISE[Math.floor(Math.random() * PRAISE.length)];
-    var name = text.join("") + (q.honor || "");
+    var name = typed + (q.honor || "");
     $("okName").textContent = name + "　" + p;
     $("watch").hidden = !(q.key && videos[q.key]);
     if (q.key && videos[q.key]) loadVideoData(q.key).catch(function () {});
@@ -801,23 +855,30 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     clearHint();
   }
   function showNG() {
+    phase = "ng";
     miss++;
     text = []; render(); // まちがえたら入力した文字を消す
     $("ng").hidden = false;
     speak("おしい！ もういちど やってみよう");
   }
   $("retry").addEventListener("click", function () {
+    if (phase !== "ng") return;
     $("ng").hidden = true;
+    phase = "input"; $("answer").disabled = false;
     var n = parseInt(store("quiz.hintAfter") || "0", 10);
     if (n > 0 && miss >= n) { hintOn = true; showHint(); }
   });
   function goNext() {
+    // 「つぎへ」は1問につき1回だけ
+    if (phase !== "ok" && phase !== "video") return;
+    phase = "moving";
     idx++;
     var n = setSize();
     if (idx % n === 0 || idx >= quiz.length) { showStamp(); return; }
     show();
   }
   function showStamp() {
+    phase = "stamp";
     stamps++;
     var last = idx >= quiz.length;
     var done = idx % setSize() || setSize();
@@ -837,14 +898,16 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     setTimeout(function () { speak("スタンプ ゲット！ すごーい！ " + done + "もん できたね！"); }, 1300);
   }
   $("next").addEventListener("click", goNext);
-  $("tsuzuku").addEventListener("click", function () { show(); });
+  $("tsuzuku").addEventListener("click", function () { if (phase === "stamp") show(); });
   $("owari").addEventListener("click", function () {
+    if (phase !== "stamp") return;
+    phase = "fin";
     $("stampScr").hidden = true;
     drawStamps($("finStamps"));
     $("fin").hidden = false;
     speak("おしまい。 がんばったね！");
   });
-  $("again").addEventListener("click", function () { resetQuiz(); });
+  $("again").addEventListener("click", function () { if (phase === "fin") { phase = "load"; resetQuiz(); } });
 
   // ---- どうが ----
   var videos = {};
@@ -868,23 +931,42 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     } else {
       p = Promise.resolve({ url: v.url });
     }
-    vidCache[key] = { ver: v.ver, p: p };
-    p.catch(function () { delete vidCache[key]; });
+    var c = { ver: v.ver, p: p, d: null };
+    vidCache[key] = c;
+    p.then(function (d) { c.d = d; }, function () { if (vidCache[key] === c) delete vidCache[key]; });
     return p;
   }
+  // 問題がかわったら、前の動画のデータを手ばなす（メモリをつかいすぎないように）
+  function releaseVideos() {
+    Object.keys(vidCache).forEach(function (k) {
+      var c = vidCache[k];
+      if (c.d && c.d.url && c.d.url.indexOf("blob:") === 0) URL.revokeObjectURL(c.d.url);
+      delete vidCache[k];
+    });
+  }
   var vidFallback = null;
+  function openVideo(d) {
+    phase = "video";
+    vidFallback = d.b64 ? "data:" + d.type + ";base64," + d.b64 : null;
+    vid.src = d.url;
+    $("videoScr").hidden = false;
+    playOnce();
+  }
   $("watch").addEventListener("click", function () {
-    var q = quiz[idx];
+    if (phase !== "ok") return;
+    var q = quiz[idx], at = idx;
     if (!q || !videos[q.key]) return;
     if (synth) synth.cancel();
-    var w = $("watch"); w.textContent = "よみこみ中…";
+    var w = $("watch");
+    // 読みこみずみなら、タップしたその場で再生をはじめる（Safariがタップによる再生とみなすように）
+    var c = vidCache[q.key];
+    if (c && c.d) { openVideo(c.d); return; }
+    w.textContent = "よみこみ中…"; w.disabled = true;
     loadVideoData(q.key).then(function (d) {
-      w.textContent = "▶ どうがを みる";
-      vidFallback = d.b64 ? "data:" + d.type + ";base64," + d.b64 : null;
-      vid.src = d.url;
-      $("videoScr").hidden = false;
-      playOnce();
-    }, function () { w.textContent = "▶ どうがを みる"; showWarn("どうがを よみこめませんでした。"); });
+      w.textContent = "▶ どうがを みる"; w.disabled = false;
+      if (phase !== "ok" || idx !== at) return; // もう つぎへ進んでいたら開かない
+      openVideo(d);
+    }, function () { w.textContent = "▶ どうがを みる"; w.disabled = false; if (phase === "ok") showWarn("どうがを よみこめませんでした。"); });
   });
   // 子どもが まきもどしたり くりかえし見たりしないように、操作は出さず1回だけ流して自動でつぎへ
   var vidStarted = false;
@@ -903,12 +985,13 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   // 止められても先頭にはもどさない（1回きり）
   vid.addEventListener("pause", function () { if (vidStarted && !vid.ended && !$("videoScr").hidden) vid.play(); });
   vid.addEventListener("ended", function () {
-    if ($("videoScr").hidden) return;
-    setTimeout(function () { if (!$("videoScr").hidden) { closeVideo(); goNext(); } }, 800);
+    if (phase !== "video") return;
+    var at = idx;
+    setTimeout(function () { if (phase === "video" && idx === at) { closeVideo(); goNext(); } }, 800);
   });
   vid.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   function closeVideo() { vidStarted = false; $("vidPlay").hidden = true; vid.pause(); vid.removeAttribute("src"); vid.load(); $("videoScr").hidden = true; }
-  $("vidNext").addEventListener("click", function () { closeVideo(); goNext(); });
+  $("vidNext").addEventListener("click", function () { if (phase !== "video") return; closeVideo(); goNext(); });
   vid.addEventListener("error", function () {
     if ($("videoScr").hidden) return;
     if (vidFallback) { var f = vidFallback; vidFallback = null; vid.src = f; playOnce(); return; }
@@ -942,7 +1025,7 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
 
   // はなび（画面のあちこちで ぱーん）
   function fireworks() {
-    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (document.body.classList.contains("calm") || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
     var cs = ["#e8505b", "#f6d35b", "#3d9a5b", "#2a62b8", "#b04fc4", "#f2a541"];
     for (var k = 0; k < 6; k++) (function (k) {
       setTimeout(function () {
@@ -1002,27 +1085,51 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   }, { passive: false });
 
   // ---- せんせい用（⚙を1.5秒ながおし） ----
-  var panel = $("panel"), gear = $("gear"), timer = null;
-  function startHold() { timer = setTimeout(function () { panel.hidden = false; drawMine(); }, 1500); }
-  function endHold() { clearTimeout(timer); }
-  gear.addEventListener("touchstart", startHold, { passive: true });
+  // 1本の指だけを見て、指が動いた・はなれた・中断されたら取り消す
+  var panel = $("panel"), gear = $("gear"), timer = null, holdId = null, hx = 0, hy = 0;
+  function openPanel() { timer = null; holdId = null; panel.hidden = false; drawMine(); }
+  function endHold() { clearTimeout(timer); timer = null; holdId = null; }
+  gear.addEventListener("touchstart", function (e) {
+    if (timer || e.touches.length > 1) { endHold(); return; }
+    var t = e.changedTouches[0]; holdId = t.identifier; hx = t.clientX; hy = t.clientY;
+    timer = setTimeout(openPanel, 1500);
+  }, { passive: true });
+  gear.addEventListener("touchmove", function (e) {
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      var t = e.changedTouches[i];
+      if (t.identifier === holdId && Math.abs(t.clientX - hx) + Math.abs(t.clientY - hy) > 15) endHold();
+    }
+  }, { passive: true });
   gear.addEventListener("touchend", endHold);
-  gear.addEventListener("mousedown", startHold);
+  gear.addEventListener("touchcancel", endHold);
+  gear.addEventListener("mousedown", function () { if (!timer) timer = setTimeout(openPanel, 1500); });
   gear.addEventListener("mouseup", endHold);
   gear.addEventListener("mouseleave", endHold);
 
   function bindSel(id, key, def, onChange) {
     var el = $(id);
     el.value = store(key) || def;
-    el.addEventListener("change", function () { store(key, el.value); if (onChange) onChange(); });
+    el.addEventListener("change", function () {
+      if (!store(key, el.value)) showWarn("設定を保存できませんでした（とじると元にもどります）。");
+      if (onChange) onChange();
+    });
   }
   bindSel("src", "quiz.src2", "both", function () { resetQuiz(); });
   bindSel("order", "quiz.order", "random", function () { resetQuiz(); });
   bindSel("setSize", "quiz.setSize", "5", function () { resetQuiz(); });
   bindSel("hintAfter", "quiz.hintAfter", "0");
   bindSel("rate", "quiz.rate", "0.8");
+  function applyCalm() { document.body.classList.toggle("calm", store("quiz.calm") === "1"); }
+  bindSel("calm", "quiz.calm", "0", applyCalm); applyCalm();
   $("voice").addEventListener("change", function () { store("quiz.voice", $("voice").value); });
-  $("restart").addEventListener("click", function () { panel.hidden = true; resetQuiz(); showWarn("さいしょから はじめました。"); });
+  // まちがえて押さないように、2回押したら さいしょから
+  var restartArmed = false;
+  $("restart").addEventListener("click", function () {
+    var b = this;
+    if (!restartArmed) { restartArmed = true; b.textContent = "もう一度おすと さいしょから"; setTimeout(function () { restartArmed = false; b.textContent = "さいしょから はじめる"; }, 4000); return; }
+    restartArmed = false; b.textContent = "さいしょから はじめる";
+    panel.hidden = true; closeVideo(); phase = "load"; resetQuiz(); showWarn("さいしょから はじめました。");
+  });
   $("closePanel").addEventListener("click", function () { panel.hidden = true; });
 
   $("importFile").addEventListener("change", function () {
@@ -1033,19 +1140,32 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
       var list;
       try { var d = JSON.parse(r.result); list = d.mondai || d; } catch (e) { list = null; }
       if (!Array.isArray(list) || !list.length) { showWarn("問題ファイルを読みこめませんでした。"); return; }
-      list = list.filter(function (m) { return m && m.img && Array.isArray(m.kotae) && m.kotae.length; });
-      var left = list.length;
-      if (!left) { showWarn("問題ファイルを読みこめませんでした。"); return; }
-      list.forEach(function (m) {
-        putMine({ img: m.img, kotae: m.kotae.map(norm), namae: m.namae || m.kotae[0] }, function () {
-          if (--left === 0) {
-            input.value = "";
-            
-            showWarn(list.length + "問 登録しました。");
-            drawMine(); loadQuiz();
-          }
-        });
+      var total = list.length, bad = [];
+      list = list.filter(function (m) {
+        var ok = m && typeof m.img === "string" && /^data:image\//.test(m.img) && Array.isArray(m.kotae) && m.kotae.length;
+        var ks = ok ? m.kotae.map(norm).filter(Boolean) : [];
+        var ng = ks.map(cantType).filter(Boolean);
+        if (!ok || !ks.length || ng.length) { bad.push((ks[0] || "？") + (ng.length ? "（" + ng[0] + "）" : "")); return false; }
+        return true;
       });
+      if (!list.length) { input.value = ""; showWarn("登録できる問題がありませんでした。" + (bad.length ? "入力できない答え：" + bad.slice(0, 3).join("、") : "")); return; }
+      // 1問ずつ順番に：写真を小さくしてから保存し、成功・失敗を数える
+      var okN = 0, failN = 0, i = 0;
+      function step() {
+        if (i >= list.length) {
+          input.value = "";
+          showWarn(okN + "問 登録しました。" + (failN ? failN + "問 保存できませんでした。" : "") + (bad.length ? bad.length + "問は答えが入力できないので とばしました（" + bad.slice(0, 3).join("、") + "）。" : ""), 8000);
+          drawMine(); loadQuiz();
+          return;
+        }
+        var m = list[i++], ks = m.kotae.map(norm).filter(Boolean);
+        warn.textContent = "登録しています… " + i + " / " + list.length; warn.hidden = false;
+        shrinkUrl(m.img, function (img) {
+          if (!img) { failN++; return step(); }
+          putMine({ img: img, kotae: ks, namae: m.namae || ks[0] }, function () { okN++; step(); }, function () { failN++; step(); });
+        });
+      }
+      step();
     };
     r.readAsText(f);
   });
@@ -1154,49 +1274,69 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     }); });
   }
 
-  // 写真を小さくしてから保存（iPadの容量をつかいすぎないように）
+  // 写真を小さくしてから保存（iPadの容量をつかいすぎないように）。読めない時は cb(null)
+  function shrinkUrl(src, cb) {
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var max = 640, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, s = Math.min(1, max / Math.max(w, h));
+        var cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(w * s)); cv.height = Math.max(1, Math.round(h * s));
+        var g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+        g.drawImage(img, 0, 0, cv.width, cv.height);
+        cb(cv.toDataURL("image/jpeg", 0.8));
+      } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = src;
+  }
   function shrink(file, cb) {
     var r = new FileReader();
-    r.onload = function () {
-      var img = new Image();
-      img.onload = function () {
-        var max = 640, w = img.width, h = img.height, s = Math.min(1, max / Math.max(w, h));
-        var cv = document.createElement("canvas");
-        cv.width = Math.round(w * s); cv.height = Math.round(h * s);
-        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-        cb(cv.toDataURL("image/jpeg", 0.8));
-      };
-      img.onerror = function () { showWarn("この写真は読みこめませんでした。"); };
-      img.src = r.result;
-    };
+    r.onload = function () { shrinkUrl(r.result, function (u) { if (u) cb(u); else { showWarn("この写真は読みこめませんでした。"); resetAddBtn(); } }); };
+    r.onerror = function () { showWarn("この写真は読みこめませんでした。"); resetAddBtn(); };
     r.readAsDataURL(file);
   }
+  // 答えが五十音表のボタンの組み合わせで入力できるか。できない時は その文字を返す
+  function cantType(word) {
+    var ok = [true];
+    for (var i = 0; i < word.length; i++) {
+      if (!ok[i]) continue;
+      if (keyTab[word.charAt(i)]) ok[i + 1] = true;
+      if (keyTab[word.substr(i, 2)]) ok[i + 2] = true;
+    }
+    if (ok[word.length]) return "";
+    for (var j = word.length; j >= 0; j--) if (ok[j]) return word.charAt(j) || "？";
+    return word.charAt(0);
+  }
+  function resetAddBtn() { var b = $("addBtn"); b.disabled = false; b.textContent = "登録する"; }
   $("addBtn").addEventListener("click", function () {
     var f = $("addFile").files[0];
     var kotae = $("addKotae").value.split(/[、,，\/]/).map(norm).filter(Boolean);
     if (!f) { showWarn("写真をえらんでください。"); return; }
     if (!kotae.length) { showWarn("正解の答えを入れてください。"); return; }
     if (kotae.some(function (k) { return /[^ぁ-ゖー]/.test(k); })) { showWarn("答えはひらがなで入れてください。"); return; }
+    var ng = kotae.map(cantType).filter(Boolean);
+    if (ng.length) { showWarn("「" + ng[0] + "」は 五十音表で入力できません。答えを なおしてください。"); return; }
     var namae = kotae[0], addHonor = $("addHonor").value;
     var btn = $("addBtn"); if (btn.disabled) return; btn.disabled = true; btn.textContent = "保存しています…";
-    setTimeout(function () { btn.disabled = false; btn.textContent = "登録する"; }, 8000);
     shrink(f, function (dataUrl) {
       putMine({ img: dataUrl, kotae: kotae, namae: namae }, function (newId) {
-        btn.disabled = false; btn.textContent = "登録する";
+        resetAddBtn();
         $("addFile").value = ""; $("addKotae").value = ""; $("addHonor").value = "";
         function done() {
           showWarn("登録しました。いま 出ているのが 追加した問題です。");
           drawMine(); panel.hidden = true; resetQuiz(kotae.join("、"));
         }
         if (addHonor && newId != null) { setHonor("m" + newId, addHonor); saveSensei(done); } else done();
-      });
+      }, function (m) { resetAddBtn(); showWarn(m); });
     });
   });
 
   var warn = $("warn");
-  function showWarn(m) { warn.textContent = m; warn.hidden = false; setTimeout(function () { warn.hidden = true; }, 4000); }
+  var warnTimer = null;
+  function showWarn(m, ms) { warn.textContent = m; warn.hidden = false; clearTimeout(warnTimer); warnTimer = setTimeout(function () { warn.hidden = true; }, ms || 4000); }
 
-  loadQuiz();
+  // 起動：保存先（claude.ai か このiPad か）が決まってから1回だけ読みこむ
   cloudReady.then(function () { ready = true; loadQuiz(); });
 })();
 </script>
