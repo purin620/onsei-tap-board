@@ -305,18 +305,22 @@ function check(name, ok, info = '') { results.push([ok, name, info]); console.lo
     const durs = await q.evaluate(async () => {
       const m = await import('./js/sfx.js');
       const ctx = window.__ongaku.player.ensureContext();
-      return m.EFFECTS.map((e) => [e.name, Math.round(m.effectBuffer(ctx, e.id).duration * 10) / 10]);
+      return m.EFFECTS.map((e) => [e.label, Math.round(m.effectBuffer(ctx, e.id, 'long').duration * 10) / 10, Math.round(m.effectBuffer(ctx, e.id, 'normal').duration * 10) / 10, e.cat]);
     });
-    check('効果音が10個あり、どれも短い音（0.5〜2秒）', durs.length === 10 && durs.every(([, d]) => d >= 0.5 && d <= 2), durs.map((x) => x.join(' ')).join('、'));
+    const cats = new Set(durs.map((x) => x[3]));
+    check('効果音が20個以上（いろいろ・どうぶつ・のりもの）', durs.length >= 20 && cats.size === 3, `${durs.length}個`);
+    check('「長め」はどれも約2〜3.5秒、「ふつう」は約2秒以内', durs.every(([, l, n]) => l >= 1.9 && l <= 3.6 && n <= 2.1), durs.map((x) => `${x[0]} ${x[1]}`).join('、'));
     await q.click('#startGo'); await q.waitForTimeout(500);
     await q.keyboard.press('Space'); await q.waitForTimeout(150);
     const a = await q.evaluate(() => ({ p: window.__ongaku.S.sfxPlaying, fx: !!window.__ongaku.player.fx, name: window.__ongaku.S.sfxName }));
     if (SHOTS) await q.screenshot({ path: path.join(SHOTS, '15-stage-sfx.png') });
+    const aDur = await q.evaluate(() => window.__ongaku.player.fx && window.__ongaku.player.fx.src.buffer.duration);
     await q.waitForTimeout(700);
     await q.keyboard.press('Space'); await q.waitForTimeout(150);
     const b = await q.evaluate(() => window.__ongaku.S.sfxName);
+    check('はじめの設定で効果音が長めに鳴る', aDur >= 2, `${aDur && aDur.toFixed(1)}秒`);
     check('押すたびに効果音が鳴り、順番に変わる', a.p && a.fx && a.name === 'ピンポン' && b === 'キラキラ', `${a.name}→${b}`);
-    await q.waitForTimeout(2000);
+    await q.waitForTimeout(3800);
     const idle = await q.evaluate(() => window.__ongaku.S.sfxPlaying);
     check('鳴りおわるとボタンが元の色にもどる', !idle);
     const ses = await q.evaluate(() => window.__ongaku.S.session);

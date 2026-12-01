@@ -10,7 +10,7 @@ import { dialog, confirmDlg, promptDlg, fmtTime, fmtBytes } from './ui.js';
 import { renderRecords } from './records.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { Recorder, canRecord, extOf } from './recorder.js';
-import { EFFECTS } from './sfx.js';
+import { EFFECTS, CATS } from './sfx.js';
 
 const $ = (s) => document.querySelector(s);
 let tab = 'mode';
@@ -118,11 +118,17 @@ function tabSfx(body) {
   const on = new Set(enabledEffects().map((e) => e.id));
   body.innerHTML = `${patternHtml()}
   <div class="sec"><h3>使う効果音</h3>
-    <p class="note">チェックした効果音を使います。▶ で音を確かめられます。</p>
-    <ul class="list">${EFFECTS.map((e) => `<li>
+    <p class="note">チェックした効果音を使います。▶ で音を確かめられます（いま選んでいる長さで鳴ります）。どうぶつの鳴き声・のりものの音は、本物に似せてアプリの中で作った音です。</p>
+    ${Object.entries(CATS).map(([cat, title]) => `<h4>${title}</h4>
+    <ul class="list">${EFFECTS.filter((e) => e.cat === cat).map((e) => `<li>
       <label class="switchrow" style="flex:1;margin:0"><input type="checkbox" data-fx="${e.id}" ${on.has(e.id) ? 'checked' : ''}> <span class="name">${esc(e.name)}</span></label>
       <button class="btn small" data-fxpv="${e.id}">▶ きく</button></li>`).join('')}</ul>
+    <div class="field"><button class="btn small" data-fxcat="${cat}">この中だけ使う</button></div>`).join('')}
     <div class="field"><button class="btn small" data-fxall="1">ぜんぶ選ぶ</button></div>
+  </div>
+  <div class="sec"><h3>効果音の長さ</h3>
+    ${radios('sfxLength', [['normal', 'ふつう（約1秒）'], ['long', '長め（約2〜3秒）'], ['longer', 'もっと長め（約4秒）']], s.sfxLength)}
+    <p class="note">長めにすると、同じ音を2〜4回くり返して鳴らします。音が鳴っている時間が長いほど、音に気付いたり、楽しんだりする時間が増えます。</p>
   </div>
   <div class="sec"><h3>鳴らし方</h3>
     <h4>押すたびに</h4>
@@ -143,7 +149,9 @@ function tabSfx(body) {
   body.addEventListener('click', async (e) => {
     const pv = e.target.closest('[data-fxpv]');
     if (pv) { player.unlock(); playSfx(EFFECTS.find((x) => x.id === pv.dataset.fxpv)); return; }
-    if (e.target.closest('[data-fxall]')) { s.sfxSet = null; await saveSettings(); renderTab(); }
+    if (e.target.closest('[data-fxall]')) { s.sfxSet = null; await saveSettings(); renderTab(); return; }
+    const cat = e.target.closest('[data-fxcat]');
+    if (cat) { s.sfxSet = EFFECTS.filter((x) => x.cat === cat.dataset.fxcat).map((x) => x.id); S.sfxIdx = 0; await saveSettings(); renderTab(); }
   });
 }
 

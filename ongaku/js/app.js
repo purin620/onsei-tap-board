@@ -5,7 +5,7 @@ import { InputManager } from './input.js';
 import { sampleFiles } from './samples.js';
 import { EFFECTS, effectBuffer } from './sfx.js';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 // ---- 学習モード・機能の名前 -------------------------------------------
 export const MODES = {
@@ -46,6 +46,7 @@ export const DEFAULTS = {
   sfxOrder: 'order', // order: 順番 / random: ランダム / one: 1つだけ
   sfxOne: 'pinpon',
   sfxOverlap: 'restart', // restart: 鳴っていても鳴らし直す / ignore: 鳴っている間は反応しない
+  sfxLength: 'long', // 効果音の長さ normal: 約1秒 / long: 約2〜3秒 / longer: 約4秒
   mode: 'toggle',
   resume: 'resume', // resume: 止めたところから / restart: 開始位置から
   onEnd: 'stop', // 曲の最後まで流れたら：stop / repeat / next
@@ -101,6 +102,7 @@ export const S = {
   hold: { 1: false, 2: false },
   sfxPlaying: false,
   sfxName: '',
+  sfxId: '',
   sfxIdx: 0,
   sfxTimer: null,
   rawListeners: new Set(),
@@ -333,7 +335,7 @@ function doSfx(sw) {
   let fx;
   if (s.sfxOrder === 'one') fx = EFFECTS.find((e) => e.id === s.sfxOne) || list[0];
   else if (s.sfxOrder === 'random') {
-    const others = list.filter((e) => e.name !== S.sfxName);
+    const others = list.filter((e) => e.id !== S.sfxId);
     fx = (others.length ? others : list)[Math.floor(Math.random() * (others.length || list.length))];
   } else { fx = list[S.sfxIdx % list.length]; S.sfxIdx++; }
   playSfx(fx);
@@ -342,9 +344,9 @@ function doSfx(sw) {
 }
 
 export function playSfx(fx) {
-  const buf = effectBuffer(player.ensureContext(), fx.id);
+  const buf = effectBuffer(player.ensureContext(), fx.id, S.settings.sfxLength);
   const dur = player.playEffect(buf, 1);
-  S.sfxPlaying = true; S.sfxName = fx.name;
+  S.sfxPlaying = true; S.sfxName = fx.label || fx.name; S.sfxId = fx.id;
   clearTimeout(S.sfxTimer);
   S.sfxTimer = setTimeout(() => { S.sfxPlaying = false; renderStage(); }, dur * 1000);
   renderStage();
@@ -573,6 +575,9 @@ function paintButton(el, func, sw) {
   if (iconEl.dataset.icon !== lk.icon) { iconEl.innerHTML = ICONS[lk.icon]; iconEl.dataset.icon = lk.icon; }
   const lab = el.querySelector('.label');
   lab.textContent = lk.label;
+  // 長い言葉（コケコッコー など）はボタンからはみ出さないよう文字を小さく
+  const len = [...(lk.label || '')].length;
+  lab.style.fontSize = len > 5 ? `calc(var(--d) * ${(0.11 * 5 / len).toFixed(3)})` : '';
   lab.hidden = !S.settings.showLabel;
   el.setAttribute('aria-label', lk.label || 'スイッチ');
 }
@@ -651,8 +656,9 @@ export function renderStart() {
   if (s.mode === 'two') detail = `（スイッチ1：${FUNCS[s.sw1Func]}／スイッチ2：${FUNCS[s.sw2Func]}）`;
   const fxOrder = { order: '順番に', random: 'ランダムに', one: '1つだけ' }[s.sfxOrder];
   const fxOne = (EFFECTS.find((e) => e.id === s.sfxOne) || {}).name;
+  const fxLen = { normal: 'ふつう', long: '長め', longer: 'もっと長め' }[s.sfxLength] || '';
   $('#startInfo').innerHTML = sfx ? `
-    <div><span class="k">効果音</span><span class="v">${enabledEffects().length}種類を${fxOrder}${s.sfxOrder === 'one' ? `（${esc(fxOne)}）` : ''}</span></div>
+    <div><span class="k">効果音</span><span class="v">${enabledEffects().length}種類を${fxOrder}${s.sfxOrder === 'one' ? `（${esc(fxOne)}）` : ''}・長さ${fxLen}</span></div>
     <div><span class="k">記録</span><span class="v">${s.recordOn ? 'する' : 'しない'}</span></div>` : `
     <div><span class="k">モード</span><span class="v">${m.short}　${m.name}${esc(detail)}</span></div>
     <div><span class="k">プレイリスト</span><span class="v">${esc(pl ? pl.name : '-')}（${list.length}曲）</span></div>
