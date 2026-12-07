@@ -61,7 +61,7 @@ body {
 .pic {
   grid-area: pic;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto auto;
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
   gap: 1.2vmin;
   min-height: 0;
 }
@@ -84,6 +84,16 @@ body {
   box-shadow: 0 1vmin 0 #b9343e;
 }
 .answer:active { transform: translateY(1vmin); box-shadow: none; }
+.help {
+  font: 900 4.4vmin/1.15 var(--kana);
+  padding: 1.6vmin 0; border-radius: 2.4vmin;
+  border: 0.6vmin solid #e0a800; background: var(--yellow); color: var(--ink);
+}
+.help:active { background: var(--press); }
+.help:disabled { opacity: .45; }
+.helpScr .big { color: #b07800; font-size: 10vmin; line-height: 1.2; }
+.helpScr .te { width: 24vmin; height: 24vmin; }
+.helpScr .ans { margin: 0; font-size: 9vmin; font-weight: 900; color: var(--accent); letter-spacing: .08em; }
 .hint { margin: 0; text-align: center; font-size: 3.6vmin; font-weight: 900; color: var(--sub); }
 
 /* 答えの文 */
@@ -253,7 +263,10 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   .hint { grid-column: 2; grid-row: 1; }
   .dots { grid-column: 2; grid-row: 2; }
   .mystamps { grid-column: 2; grid-row: 3; }
-  .answer { grid-column: 2; grid-row: 4; align-self: end; padding: 2.4vmin 4vmin; }
+  .pic { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+  .photo { grid-row: 1 / 6; }
+  .help { grid-column: 2; grid-row: 4; align-self: end; padding: 1.4vmin 3vmin; font-size: 3.6vmin; }
+  .answer { grid-column: 2; grid-row: 5; align-self: end; padding: 2.4vmin 4vmin; }
   .k { font-size: 6vmin; }
   #t-yoon .k { font-size: 3.6vmin; }
   #t-yoon .k.two { font-size: 4.6vmin; }
@@ -267,6 +280,7 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     <p class="hint" id="hint" hidden></p>
     <div class="dots" id="dots"></div>
     <div class="mystamps" id="mystamps" aria-label="もらった スタンプ"></div>
+    <button class="help" id="help" type="button">✋ せんせい<br>わかりません</button>
     <button class="answer" id="answer" type="button">こたえる</button>
   </section>
 
@@ -313,6 +327,16 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     <p class="big">おしい！</p>
     <p class="mid">もういちど やってみよう</p>
     <button class="next" id="retry" type="button">もういちど</button>
+  </div>
+</div>
+
+<!-- せんせい わかりません -->
+<div class="result helpScr" id="helpScr" hidden>
+  <div class="rbox">
+    <svg class="te" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#f6d35b"/><path d="M34 78c-6-6-10-14-10-22V40a5 5 0 0 1 10 0v12V24a5 5 0 0 1 10 0v26V20a5 5 0 0 1 10 0v30V25a5 5 0 0 1 10 0v33l5-9a5 5 0 0 1 9 4l-9 17c-4 7-10 12-18 12H46c-5 0-9-1-12-4z" fill="#fff" stroke="#1d2433" stroke-width="3" stroke-linejoin="round"/></svg>
+    <p class="big">せんせい<br>わかりません</p>
+    <p class="ans" id="helpAns" hidden></p>
+    <button class="next" id="helpBack" type="button">もどる</button>
   </div>
 </div>
 
@@ -400,6 +424,14 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
         <option value="1">1回まちがえたら 光らせる</option>
         <option value="2">2回まちがえたら 光らせる</option>
         <option value="3">3回まちがえたら 光らせる</option>
+      </select>
+    </label>
+    <label>「せんせい わかりません」を おしたあと
+      <select id="helpMode">
+        <option value="tell">先生に つたえるだけ（もどると そのまま つづき）</option>
+        <option value="hint">もどったら、つぎに おす文字を光らせる</option>
+        <option value="answer">こたえを 見せて、文字を光らせる</option>
+        <option value="off">ボタンを 出さない</option>
       </select>
     </label>
     <label>読み上げの速さ
@@ -792,15 +824,15 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     text = []; render(); miss = 0; clearHint();
     if (!$("videoScr").hidden) closeVideo();
     releaseVideos();
-    ["ok", "ng", "fin", "stampScr", "videoScr"].forEach(function (id) { $(id).hidden = true; });
+    ["ok", "ng", "helpScr", "fin", "stampScr", "videoScr"].forEach(function (id) { $(id).hidden = true; });
     if (!q) {
       phase = "empty";
       $("photo").removeAttribute("src"); $("dots").innerHTML = "";
       $("empty").textContent = "もんだいが ありません。（せんせい：右下の⚙を ながおしして 問題を追加・設定してください）";
-      $("empty").hidden = false; $("answer").disabled = true;
+      $("empty").hidden = false; $("answer").disabled = true; $("help").disabled = true;
       return;
     }
-    $("empty").hidden = true; $("answer").disabled = false;
+    $("empty").hidden = true; $("answer").disabled = false; $("help").disabled = false;
     phase = "input";
     openTab("t-seion");
     $("photo").src = q ? q.img : "";
@@ -854,6 +886,26 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
     speak("せいかい！ " + name + "！ " + p);
     clearHint();
   }
+  // ---- せんせい わかりません（まちがい には数えない） ----
+  function helpMode() { return store("quiz.helpMode") || "tell"; }
+  $("help").addEventListener("click", function () {
+    if (phase !== "input" || !quiz[idx]) return;
+    phase = "help";
+    var mode = helpMode(), q = quiz[idx];
+    var ans = $("helpAns");
+    ans.hidden = mode !== "answer";
+    ans.textContent = mode === "answer" ? "こたえは「" + q.kotae[0] + "」" : "";
+    $("helpScr").hidden = false;
+    speak("せんせい、 わかりません");
+    if (mode === "answer") speak(q.kotae[0], true);
+  });
+  $("helpBack").addEventListener("click", function () {
+    if (phase !== "help") return;
+    $("helpScr").hidden = true;
+    phase = "input"; $("answer").disabled = false;
+    var mode = helpMode();
+    if (mode === "hint" || mode === "answer") { hintOn = true; showHint(); }
+  });
   function showNG() {
     phase = "ng";
     miss++;
@@ -1119,6 +1171,8 @@ button:focus-visible { outline: 4px solid var(--accent); outline-offset: 2px; }
   bindSel("setSize", "quiz.setSize", "5", function () { resetQuiz(); });
   bindSel("hintAfter", "quiz.hintAfter", "0");
   bindSel("rate", "quiz.rate", "0.8");
+  function applyHelp() { $("help").hidden = helpMode() === "off"; }
+  bindSel("helpMode", "quiz.helpMode", "tell", applyHelp); applyHelp();
   function applyCalm() { document.body.classList.toggle("calm", store("quiz.calm") === "1"); }
   bindSel("calm", "quiz.calm", "0", applyCalm); applyCalm();
   $("voice").addEventListener("change", function () { store("quiz.voice", $("voice").value); });
