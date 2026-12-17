@@ -5,7 +5,7 @@ import { InputManager } from './input.js';
 import { sampleFiles } from './samples.js';
 import { EFFECTS, effectBuffer } from './sfx.js';
 
-export const VERSION = '1.5.1';
+export const VERSION = '1.6.0';
 
 // ---- 学習モード・機能の名前 -------------------------------------------
 export const MODES = {
@@ -443,7 +443,8 @@ function setTimer(sec) {
 function clearTimer() { if (S.timer) { clearTimeout(S.timer); S.timer = null; } }
 
 player.onEnded = (song) => {
-  // 曲が最後まで流れた
+  // 曲が最後まで流れた（試聴など、学習の再生でないときは何もしない）
+  if (!S.playing) return;
   S.playing = false; S.pos = 0;
   log({ type: 'song-end', songId: song.id, song: song.name });
   const s = S.settings;
@@ -690,6 +691,7 @@ export function renderStart() {
   // Service Worker が使えない＝ロイロノートなどアプリの中のブラウザで開いている可能性が高い
   $('#startInApp').hidden = 'serviceWorker' in navigator;
   $('#startNoSongs').hidden = sfx || !!list.length;
+  $('#startVer').textContent = 'バージョン ' + VERSION;
 }
 
 export function esc(t) {

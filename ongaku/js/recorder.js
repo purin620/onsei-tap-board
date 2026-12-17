@@ -51,7 +51,33 @@ export class Recorder {
     this.src.connect(this.proc);
     this.proc.connect(this.mute);
     this.mute.connect(ctx.destination);
+    // 予備として、端末の録音機能（MediaRecorder）でも同時に録る。
+    // （ロイロノートの中などで、上の方法に音が届かない場合のため）
+    this.mrChunks = []; this.mr = null;
+    try {
+      if (window.MediaRecorder) {
+        const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+        this.mr = type ? new MediaRecorder(this.stream, { mimeType: type }) : new MediaRecorder(this.stream);
+        this.mr.ondataavailable = (e) => { if (e.data && e.data.size) this.mrChunks.push(e.data); };
+        this.mr.start();
+      }
+    } catch { this.mr = null; }
     this.startedAt = Date.now();
+  }
+
+  stopMediaRecorder() {
+    const r = this.mr;
+    this.mr = null;
+    if (!r || r.state === 'inactive') return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const t = setTimeout(() => resolve(null), 3000);
+      r.onstop = () => {
+        clearTimeout(t);
+        const type = r.mimeType || (this.mrChunks[0] && this.mrChunks[0].type) || 'audio/mp4';
+        resolve(this.mrChunks.length ? new Blob(this.mrChunks, { type }) : null);
+      };
+      try { r.stop(); } catch { clearTimeout(t); resolve(null); }
+    });
   }
 
   get seconds() { return this.startedAt ? (Date.now() - this.startedAt) / 1000 : 0; }
@@ -60,9 +86,16 @@ export class Recorder {
   async stop() {
     if (!this.startedAt) { this.release(); return null; }
     const peak = this.peak;
+    const sec = this.seconds;
     this.startedAt = 0;
+    const mrBlob = await this.stopMediaRecorder();
     this.release();
     const len = this.chunks.reduce((a, c) => a + c.length, 0);
+    // Web Audio にほとんど音が届かなかったときは、端末の録音機能で録った音を使う
+    if ((!len || peak < 0.01) && mrBlob && mrBlob.size > 1000) {
+      this.chunks = [];
+      return { blob: mrBlob, seconds: sec, type: mrBlob.type || 'audio/mp4', peak, method: 'mediarecorder' };
+    }
     if (!len) return null;
     let all = new Float32Array(len);
     let o = 0;
@@ -79,10 +112,12 @@ export class Recorder {
     const f = Math.min(all.length, Math.floor(rate * 0.01));
     for (let i = 0; i < f; i++) { all[i] *= i / f; all[all.length - 1 - i] *= i / f; }
     const blob = new Blob([encodeWav(all, rate, true)], { type: 'audio/wav' });
-    return { blob, seconds: all.length / rate, type: 'audio/wav', peak };
+    return { blob, seconds: all.length / rate, type: 'audio/wav', peak, method: 'webaudio', rate };
   }
 
   release() {
+    try { if (this.mr && this.mr.state !== 'inactive') this.mr.stop(); } catch { /* 無視 */ }
+    this.mr = null;
     try { if (this.proc) { this.proc.onaudioprocess = null; this.proc.disconnect(); } } catch { /* 無視 */ }
     try { if (this.src) this.src.disconnect(); } catch { /* 無視 */ }
     try { if (this.mute) this.mute.disconnect(); } catch { /* 無視 */ }
@@ -96,5 +131,6 @@ export class Recorder {
 export function extOf(type) {
   if (/wav/.test(type)) return 'wav';
   if (/mp4|aac/.test(type)) return 'm4a';
+  if (/webm/.test(type)) return 'webm';
   return 'audio';
 }

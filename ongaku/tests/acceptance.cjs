@@ -348,6 +348,46 @@ function check(name, ok, info = '') { results.push([ok, name, info]); console.lo
     await c2.close();
   }
 
+  // 予備の鳴らし方：Web Audio で読みこめない音でも、<audio> で鳴る（iPadの録音m4aを想定）
+  {
+    const c3 = await browser.newContext({ viewport: { width: 1180, height: 820 } });
+    const r = await c3.newPage();
+    r.on('pageerror', (e) => errors.push(String(e)));
+    await r.goto(BASE);
+    await r.waitForFunction(() => window.__ongaku && window.__ongaku.S.songs.size === 3, null, { timeout: 15000 });
+    await r.click('#startGo'); await r.waitForTimeout(400);
+    await r.evaluate(() => {
+      const P = window.__ongaku.player;
+      P.ensureContext();
+      P.cache.clear();
+      P.ctx.decodeAudioData = function (d, ok, ng) { const e = new Error('decode fail（テスト）'); if (ng) ng(e); return Promise.reject(e); };
+    });
+    await r.keyboard.down('Space'); await r.waitForTimeout(60); await r.keyboard.up('Space');
+    await r.waitForTimeout(1200);
+    const e1 = await r.evaluate(() => ({ el: !!(window.__ongaku.player.cur && window.__ongaku.player.cur.el), playing: window.__ongaku.S.playing, pos: window.__ongaku.player.position, paused: window.__ongaku.player.el && window.__ongaku.player.el.paused }));
+    await r.keyboard.down('Space'); await r.waitForTimeout(60); await r.keyboard.up('Space');
+    await r.waitForTimeout(300);
+    const e2 = await r.evaluate(() => ({ playing: window.__ongaku.S.playing, pos: window.__ongaku.S.pos, cur: !!window.__ongaku.player.cur, paused: window.__ongaku.player.el.paused }));
+    check('Web Audioで読みこめない音でも、予備の方法（<audio>）で鳴り、止まる', e1.el && e1.playing && !e1.paused && e1.pos > 0.5 && !e2.playing && !e2.cur && e2.paused && e2.pos > 0.5, `位置 ${e1.pos.toFixed(1)}→止めた位置 ${e2.pos.toFixed(1)}`);
+
+    // 録音：Web Audio に音が届かない場合でも、端末の録音機能で録った音を保存する
+    await r.evaluate(() => { window.__ongaku.player.ctx.createScriptProcessor = function () { const g = this.createGain(); return g; }; });
+    const g = await r.locator('#gear').boundingBox();
+    await r.mouse.move(g.x + 20, g.y + 20); await r.mouse.down(); await r.waitForTimeout(1700); await r.mouse.up();
+    await r.click('[data-tab="music"]');
+    await r.click('[data-act="rec"]');
+    await r.click('#rStart'); await r.waitForTimeout(2000); await r.click('#rStop');
+    await r.waitForSelector('#rSave:not([disabled])', { timeout: 8000 });
+    const info = await r.textContent('#rInfo');
+    await r.click('#rPlay'); await r.waitForTimeout(500);
+    const pvOk = await r.evaluate(() => window.__ongaku.player.playing);
+    await r.fill('#rName', 'よびのろくおん');
+    await r.click('#rSave');
+    await r.waitForFunction(() => [...window.__ongaku.S.songs.values()].some((x) => x.name === 'よびのろくおん'), null, { timeout: 8000 });
+    check('Web Audioに音が届かなくても、端末の録音機能で録った音を保存して試聴できる', /端末の録音機能/.test(info) && pvOk, info.trim());
+    await c3.close();
+  }
+
   check('エラーが出ていない', errors.length === 0, errors.join(' | ').slice(0, 300));
   await browser.close();
   const ng = results.filter((r) => !r[0]).length;

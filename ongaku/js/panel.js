@@ -321,8 +321,8 @@ async function recordDialog(pl) {
   stopPreview();
   if (S.playing) stopPlayback('stop', { reason: '録音のため' });
   const rec = new Recorder(() => player.ensureContext());
-  let result = null; let tick = null; let pv = null;
-  const stopPv = () => { if (pv) { try { pv.stop(); } catch { /* 無視 */ } pv = null; } };
+  let result = null; let tick = null;
+  const stopPv = () => { if (player.playing) player.stop(0.05); };
   const res = await dialog(`
     <h3>録音して追加</h3>
     <p class="note">先生の歌や演奏、学校で作った音楽などを録音して、曲として登録できます。<br>
@@ -344,6 +344,7 @@ async function recordDialog(pl) {
       <div class="field"><label>曲名</label><input type="text" id="rName" style="flex:1" value="録音 ${new Date().toLocaleDateString('ja-JP')}"></div>
       <p class="note">使う部分（はじめ・おわりの無音を切るなど）は、保存したあとに「編集」で設定できます。</p>
     </div>
+    <p class="note" id="rInfo" style="font-size:12px;color:#9A8E85"></p>
     <div class="foot">
       <button class="btn" data-close="">やめる</button>
       <button class="btn primary" id="rSave" disabled>保存して追加</button>
@@ -373,25 +374,24 @@ async function recordDialog(pl) {
       g('#rStart').textContent = '● 録りなおす';
       if (!result || !result.blob.size) { g('#rMsg').textContent = '録音できませんでした。もう一度ためしてください。'; return; }
       g('#rAfter').hidden = false; g('#rSave').disabled = false;
-      g('#rMsg').textContent = result.peak < 0.01
+      const ctx = player.ctx;
+      // うまくいかないときに先生から教えてもらうための情報
+      g('#rInfo').textContent = `確認用：${VERSION}／録音 ${result.method === 'mediarecorder' ? '端末の録音機能' : 'Web Audio'}（${extOf(result.type)}）／大きさ ${result.peak.toFixed(3)}／音声 ${ctx ? ctx.state + ' ' + ctx.sampleRate + 'Hz' : '-'}${navigator.audioSession ? '／' + navigator.audioSession.type : ''}`;
+      g('#rMsg').textContent = result.peak < 0.01 && result.method !== 'mediarecorder'
         ? '音がほとんど録れていません。マイクの許可や、iPadのマイクの位置（ふさいでいないか）を確かめて、録りなおしてください。'
         : `${Math.round(result.seconds)}秒録音しました。「▶ きく」で確かめてから保存してください。`;
     };
     // 学習のときと同じ方法（Web Audio）で鳴らして確かめる
     g('#rPlay').onclick = async () => {
-      stopPv();
       try {
         player.unlock();
-        const ctx = player.ensureContext();
-        const buf = await new Promise((ok, ng) => {
-          result.blob.arrayBuffer().then((ab) => { const p = ctx.decodeAudioData(ab, ok, ng); if (p && p.then) p.then(ok, ng); }, ng);
-        });
-        pv = ctx.createBufferSource(); pv.buffer = buf; pv.connect(player.master); pv.start(); // 全体の音量を通す
+        const how = await player.playBlob(result.blob);
+        g('#rInfo').textContent += how === 'element' ? '　再生：予備の方法' : how === 'webaudio' ? '　再生：ふつうの方法' : '';
       } catch {
         g('#rMsg').textContent = 'この録音を再生できませんでした。録りなおしてください。';
       }
     };
-    g('#rPvStop').onclick = stopPv;
+    g('#rPvStop').onclick = () => player.stop(0.05);
     g('#rSave').onclick = () => { result.name = g('#rName').value.trim() || '録音'; close('save'); };
   });
   clearInterval(tick);
